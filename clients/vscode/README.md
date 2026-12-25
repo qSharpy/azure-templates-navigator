@@ -47,6 +47,7 @@ Hover also works on a passed parameter (`  env: prod`), on `${{ parameters.x }}`
 - **Parameter names** under `parameters:`, with required ones first.
 - **Allowed values** and booleans.
 - **Template paths** after `template:`. Picking one also adds a `parameters:` block with the template's required parameters (Tab moves between the values). Turn it off with `completion.requiredParameters`.
+- **Names in expressions**: parameters in `${{ }}`, variables after `$(` and `variables.`, stages and jobs in `dependsOn:`.
 
 ### Who uses this template?
 
@@ -68,7 +69,6 @@ Hover also works on a passed parameter (`  env: prod`), on `${{ parameters.x }}`
   - The filter bar shows only problems, some kinds of nodes, or some repositories. Around the current file you can draw callers, callees or both.
   - The corner shows how many nodes and edges are drawn.
 - **Stats** is for teams that publish templates: problems by type, most used, most mis-called, calls the most templates, not referenced in this workspace, and per-repository counts. *Show in Graph* centres or filters the graph on a row.
-- **Diagnostics** lists the problems across the workspace.
 - **Repositories** lists every `resources.repositories` entry with its state, commit and age, the templates you use from it, and fetch and open actions.
 
 ### Shortcuts
@@ -150,7 +150,7 @@ The **Help and Feedback** view at the bottom of the Azure Templates sidebar has 
 - **Suggest a Feature**: a GitHub issue for ideas and missing checks.
 - **Give Feedback**: rate and review the extension here on the Marketplace. It helps other people find it.
 
-The bug button on the Dependencies and Diagnostics views does the same.
+The bug button on the Dependencies view does the same.
 
 ## Use it in CI
 

@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -121,6 +122,7 @@ type Manager struct {
 	entries  map[string]*entry // cache dir -> state
 	onChange func()
 	log      func(string)
+	offline  bool // never run git (SetOffline)
 }
 
 // NewManager creates a Manager.
@@ -134,6 +136,16 @@ func (m *Manager) SetConfig(cfg Config) {
 	m.cfg = normalise(cfg)
 	m.mu.Unlock()
 }
+
+// SetOffline stops every fetch, automatic or asked for: the workspace isn't
+// trusted. What is already in the cache or next to it is still used.
+func (m *Manager) SetOffline(on bool) {
+	m.mu.Lock()
+	m.offline = on
+	m.mu.Unlock()
+}
+
+var errOffline = errors.New("downloading repositories is off until you trust this folder")
 
 // Config returns the current configuration.
 func (m *Manager) Config() Config {
@@ -267,7 +279,7 @@ func (m *Manager) LocateIn(cfg Config, decl pipeline.RepoDecl, searchParents []s
 		e = &entry{}
 		m.entries[dir] = e
 	}
-	fetching, lastErr := e.fetching, e.err
+	fetching, lastErr, offline := e.fetching, e.err, m.offline
 	m.mu.Unlock()
 
 	if isDir(filepath.Join(dir, ".git")) {
@@ -283,6 +295,8 @@ func (m *Manager) LocateIn(cfg Config, decl pipeline.RepoDecl, searchParents []s
 	}
 
 	switch {
+	case offline:
+		loc.State, loc.Error = StateUnconfigured, errOffline.Error()
 	case fetching:
 		loc.State = StateFetching
 	case lastErr != "":
@@ -309,6 +323,10 @@ func (m *Manager) Fetch(decl pipeline.RepoDecl, workspaceRemote string) (Locatio
 	}
 	dir := CacheDirFor(cfg.CacheDir, cloneURL, decl.Ref)
 	m.mu.Lock()
+	if m.offline {
+		m.mu.Unlock()
+		return Location{State: StateUnconfigured, Error: errOffline.Error()}, errOffline
+	}
 	if e := m.entries[dir]; e != nil {
 		e.err = "" // explicit retry clears the failure
 	}
@@ -339,7 +357,7 @@ func (m *Manager) startFetch(decl pipeline.RepoDecl, cloneURL, dir string, expli
 		e = &entry{}
 		m.entries[dir] = e
 	}
-	if e.fetching {
+	if e.fetching || m.offline {
 		m.mu.Unlock()
 		return false
 	}

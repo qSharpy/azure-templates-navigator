@@ -33,7 +33,6 @@ class AtnSettings : PersistentStateComponent<AtnSettings.Data> {
         var completionRequiredParameters: Boolean = true
         var changesEnabled: Boolean = true
         var changesDimExistingProblems: Boolean = false
-        var azureEnabled: Boolean = false
         var azureKeepSnapshots: Boolean = false
         var azPath: String = ""
         var autoFetch: Boolean = true
@@ -69,7 +68,6 @@ class AtnSettings : PersistentStateComponent<AtnSettings.Data> {
         add("completion", JsonObject().apply { addProperty("requiredParameters", d.completionRequiredParameters) })
         add("changes", JsonObject().apply { addProperty("enabled", d.changesEnabled); addProperty("dimExistingProblems", d.changesDimExistingProblems) })
         add("azure", JsonObject().apply {
-            addProperty("enabled", d.azureEnabled)
             addProperty("keepSnapshots", d.azureKeepSnapshots)
             addProperty("azPath", d.azPath)
         })
@@ -120,10 +118,9 @@ class AtnSettingsConfigurable : BoundConfigurable("Azure Templates Navigator") {
             }
             group("Check in Azure DevOps") {
                 row {
-                    checkBox("Check my changes in Azure DevOps").bindSelected(s::azureEnabled)
-                        .comment("Azure DevOps compiles each pipeline your changes reach, at the base and with your changes, without running it (Pipelines tab; clicking Check in Azure DevOps there turns this on). Your changed YAML files are pushed to a refs/atn/preview/… ref first (no branch, no CI run), and you confirm each check")
+                    checkBox("Keep the refs/atn/preview/… refs after a check").bindSelected(s::azureKeepSnapshots)
+                        .comment("A check (Pipelines tab) pushes your changed YAML files to such a ref (no branch, no CI run), after you confirm, and deletes it when it is done")
                 }
-                row { checkBox("Keep the refs/atn/preview/… refs after a check").bindSelected(s::azureKeepSnapshots) }
                 row("Azure CLI (az):") {
                     textField().bindText(s::azPath).align(AlignX.FILL)
                         .comment("Signs in to Azure DevOps (az login --allow-no-subscriptions). Empty = az on the PATH")

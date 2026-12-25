@@ -440,13 +440,13 @@ func (r *Repo) Ignored(paths []string) map[string]bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.Git, "check-ignore", "--stdin")
+	cmd := exec.CommandContext(ctx, r.Git, "check-ignore", "-z", "--stdin")
 	cmd.Dir = r.Top
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
-	cmd.Stdin = strings.NewReader(strings.Join(paths, "\n") + "\n")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
 	b, _ := cmd.Output() // exits 1 when nothing is ignored
-	for _, l := range strings.Split(string(b), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
+	for _, l := range strings.Split(string(b), "\x00") {
+		if l != "" {
 			out[filepath.ToSlash(l)] = true
 		}
 	}

@@ -242,6 +242,8 @@ func (e *Engine) changes(override string, explicit bool) (ChangesReport, error) 
 	s := e.Settings()
 	off := ""
 	switch {
+	case e.isRestricted():
+		off = "Trust this folder to see what you changed"
 	case !s.Diagnostics.Enabled:
 		off = "Diagnostics are turned off"
 	case !s.Changes.Enabled && !explicit:
@@ -663,7 +665,7 @@ func (e *Engine) compare(st *changeState) ChangesReport {
 		}
 		bt, ok := baseText[p]
 		if !ok {
-			// not indexed at the base (a skipped folder like build/): the
+			// not indexed at the base (a folder git ignores, like bin/): the
 			// file may still be there
 			if bp := st.toBase(p); bp != "" {
 				bt, ok = base.fileText(bp)
@@ -685,7 +687,7 @@ func (e *Engine) compare(st *changeState) ChangesReport {
 			changed[p] = "modified"
 		}
 	}
-	// templates the index skips (under build/, out/, …) that a pipeline
+	// templates the index skips (in folders git ignores) that a pipeline
 	// reaches: compare those too
 	extra := map[string]bool{}
 	for _, reps := range []map[string]*PipelineReport{headReports, baseReports} {
@@ -1001,6 +1003,9 @@ func (e *Engine) relPathLocked(p string) string {
 // uncommitted only, and recent branches of the first repository.
 func (e *Engine) ChangeBases() []BaseChoice {
 	s := e.Settings()
+	if e.isRestricted() {
+		return []BaseChoice{}
+	}
 	var repo *gitbase.Repo
 	for _, root := range e.Roots() {
 		if r, err := gitbase.Open(root, s.Repositories.GitPath); err == nil {
@@ -1048,6 +1053,9 @@ func (e *Engine) ChangeBases() []BaseChoice {
 // every repository in the workspace ("" = automatic, "HEAD" = uncommitted
 // only). On a detached HEAD the choice lasts until the server stops.
 func (e *Engine) SetChangesBase(ref string) error {
+	if e.isRestricted() {
+		return errRestricted
+	}
 	s := e.Settings()
 	e.chMu.Lock()
 	defer e.chMu.Unlock()

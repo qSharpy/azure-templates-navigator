@@ -2,7 +2,7 @@
   "name": "azure-templates-navigator",
   "displayName": "Azure Templates Navigator",
   "description": "Hover, validate, autocomplete and navigate Azure Pipelines YAML templates — including templates from other repositories, which are downloaded automatically.",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "publisher": "bogdanbujor",
   "license": "MIT",
   "icon": "logo.png",
@@ -39,6 +39,20 @@
     "workspaceContains:**/*.{yml,yaml}"
   ],
   "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Pipelines and templates are checked, but nothing runs git or uses the network until you trust the folder: no comparison with your base commit, no repository downloads, no checks in Azure DevOps.",
+      "restrictedConfigurations": [
+        "azure-templates-navigator.server.path",
+        "azure-templates-navigator.azure.azPath",
+        "azure-templates-navigator.repositories.gitPath",
+        "azure-templates-navigator.repositories.cacheDir",
+        "azure-templates-navigator.repositories.urls",
+        "azure-templates-navigator.repositories.localPaths"
+      ]
+    }
+  },
   "contributes": {
     "configuration": {
       "title": "Azure Templates Navigator",
@@ -67,11 +81,6 @@
           "type": "boolean",
           "default": false,
           "description": "Show the errors and warnings that were already there before your changes (at the commit your work started from) as information, so the Problems panel's errors and warnings are the ones your changes added. The Pipelines view and the verdicts keep the real severities."
-        },
-        "azure-templates-navigator.azure.enabled": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "Check the pipelines your changes reach with Azure DevOps itself (*Check in Azure DevOps* in the Pipelines view turns this on). Azure compiles each pipeline at the base and with your changes, without running it. Your changed YAML files are pushed to a `refs/atn/preview/…` ref first (no branch, no CI run); you confirm each check. Signs in with the Azure CLI (`az login --allow-no-subscriptions`)."
         },
         "azure-templates-navigator.azure.keepSnapshots": {
           "type": "boolean",
@@ -159,18 +168,6 @@
       }
     },
     "commands": [
-      {
-        "command": "azure-templates-navigator.showMyChanges",
-        "title": "Show Only Problems From My Changes",
-        "category": "Azure Templates",
-        "icon": "$(git-compare)"
-      },
-      {
-        "command": "azure-templates-navigator.showAllPipelines",
-        "title": "Show All Problems",
-        "category": "Azure Templates",
-        "icon": "$(list-flat)"
-      },
       {
         "command": "azure-templates-navigator.chooseChangesBase",
         "title": "Compare My Changes With…",
@@ -360,12 +357,6 @@
           "initialSize": 2
         },
         {
-          "id": "azure-templates-navigator.diagnosticsPanel",
-          "name": "Diagnostics",
-          "icon": "$(error)",
-          "visibility": "collapsed"
-        },
-        {
           "id": "azure-templates-navigator.repositoriesView",
           "name": "Repositories",
           "icon": "$(repo)",
@@ -418,11 +409,6 @@
           "group": "navigation@9"
         },
         {
-          "command": "azure-templates-navigator.refresh",
-          "when": "view == azure-templates-navigator.diagnosticsPanel",
-          "group": "navigation@9"
-        },
-        {
           "command": "azure-templates-navigator.fetchAllRepositories",
           "when": "view == azure-templates-navigator.repositoriesView",
           "group": "navigation@0"
@@ -439,23 +425,8 @@
         },
         {
           "command": "azure-templates-navigator.reportIssue",
-          "when": "view =~ /^azure-templates-navigator\\.(templateTree|diagnosticsPanel)$/",
+          "when": "view == azure-templates-navigator.templateTree",
           "group": "navigation@8"
-        },
-        {
-          "command": "azure-templates-navigator.showMyChanges",
-          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode != changes",
-          "group": "navigation@0"
-        },
-        {
-          "command": "azure-templates-navigator.showAllPipelines",
-          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode == changes",
-          "group": "navigation@0"
-        },
-        {
-          "command": "azure-templates-navigator.chooseChangesBase",
-          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode == changes",
-          "group": "navigation@1"
         },
         {
           "command": "azure-templates-navigator.checkInAzure",
@@ -616,7 +587,7 @@
           {
             "id": "pipelineVerdict",
             "title": "Will this pipeline run?",
-            "description": "Every pipeline shows a verdict above its first line, covering the pipeline and every template it reaches. Click it to list the problems. The **Pipelines** view lists every pipeline in the workspace, failing first.\n[Open the Pipelines View](command:azure-templates-navigator.pipelinesView.focus)",
+            "description": "Every pipeline shows a verdict above its first line, covering the pipeline and every template it reaches. Click it to list the problems. The **Pipelines** view lists every pipeline in the workspace, failing first, and the status bar sums them up.\n[Open the Pipelines View](command:azure-templates-navigator.pipelinesView.focus)",
             "media": {
               "image": "media/tips/pipelineVerdict.png",
               "altText": "Will this pipeline run?"
@@ -663,7 +634,7 @@
           {
             "id": "completeRequired",
             "title": "Complete a template call in one go",
-            "description": "Completing a template path also inserts a \"parameters:\" block with the template's required parameters. Press Tab to move between the values.\n[Completion Settings](command:workbench.action.openSettings?%5B%22azure-templates-navigator.completion%22%5D)",
+            "description": "Completing a template path also inserts a \"parameters:\" block with the template's required parameters. Press Tab to move between the values. Names complete too inside \"${{ parameters. }}\", \"$( )\" and \"dependsOn:\".\n[Completion Settings](command:workbench.action.openSettings?%5B%22azure-templates-navigator.completion%22%5D)",
             "media": {
               "image": "media/tips/completeRequired.gif",
               "altText": "Complete a template call in one go"

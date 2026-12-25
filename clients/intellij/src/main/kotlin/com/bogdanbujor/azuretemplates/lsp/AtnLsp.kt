@@ -145,11 +145,11 @@ class AtnStartupActivity : com.intellij.openapi.startup.ProjectActivity {
     override suspend fun execute(project: Project) {
         val base = project.basePath ?: return
         val hasYaml = File(base).walkTopDown().maxDepth(3)
-            .onEnter { it.name !in setOf(".git", "node_modules", ".idea", "build", ".gradle") }
+            .onEnter { it.name !in setOf(".git", "node_modules", ".idea", ".gradle") }
             .any { it.isFile && (it.name.endsWith(".yml") || it.name.endsWith(".yaml")) }
         if (!hasYaml) return
-        com.redhat.devtools.lsp4ij.LanguageServerManager.getInstance(project).start(SERVER_ID)
         com.bogdanbujor.azuretemplates.ui.AtnWelcome.announce(project)
+        com.redhat.devtools.lsp4ij.LanguageServerManager.getInstance(project).start(SERVER_ID)
     }
 }
 

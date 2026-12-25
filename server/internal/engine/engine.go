@@ -6,6 +6,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,9 +43,6 @@ type Settings struct {
 		DimExistingProblems bool `json:"dimExistingProblems"`
 	} `json:"changes"`
 	Azure struct {
-		// Enabled: offer to check the pipelines your changes reach with Azure
-		// DevOps itself (azure.go). Opt-in: it uploads your changed YAML.
-		Enabled bool `json:"enabled"`
 		// KeepSnapshots: keep the refs/atn/preview/… refs after a check.
 		KeepSnapshots bool `json:"keepSnapshots"`
 		// AzPath: the Azure CLI executable ("" = az on the PATH).
@@ -174,6 +172,20 @@ type Engine struct {
 	reach        map[string]int
 	reachVersion int
 
+	// Verdicts (preflight.go): each root pipeline's report, dropped with the
+	// diagnostics of any file it covers. reportUse maps a file to the
+	// pipelines whose report covers it; expanded is the expansion of the
+	// pipeline whose diagnostics were just computed, to build its report from.
+	reports   map[string]*PipelineReport
+	reportUse map[string]map[string]bool
+	expanded  *expansion
+
+	// restricted: the folder isn't trusted, so nothing in it may lead to
+	// running a program (git runs what a repository's config names) or to
+	// the network. Set through SetRestricted.
+	restricted bool
+
+	ignoredDirs map[string]bool // outputDirs looked up in git (scan.go)
 	rootCache   map[string]string
 	originCache map[string]string
 	diagCache   map[string][]Diagnostic
@@ -258,9 +270,33 @@ func (e *Engine) SetSettings(s Settings) {
 	e.mu.Unlock()
 }
 
+// SetRestricted turns off (or back on) everything that runs a program or
+// uses the network: comparing with git, downloading repositories, Azure
+// DevOps, and the folder's own config file. Call Rescan afterwards.
+func (e *Engine) SetRestricted(on bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.restricted = on
+	e.Repos.SetOffline(on)
+	e.applySettings(e.settingsWithIDERepos())
+	e.linked = false
+}
+
+// errRestricted is why something is unavailable in a folder that isn't
+// trusted.
+var errRestricted = errors.New("not available until you trust this folder")
+
+func (e *Engine) isRestricted() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.restricted
+}
+
 func (e *Engine) applySettings(s Settings) {
 	e.ideRepos = s.Repositories
-	s.Repositories = mergeProjectConfig(s.Repositories, e.roots)
+	if !e.restricted {
+		s.Repositories = mergeProjectConfig(s.Repositories, e.roots)
+	}
 	if e.mirror != nil {
 		s.Repositories.LocalPaths = e.unmirrorPaths(s.Repositories.LocalPaths)
 	}
@@ -371,7 +407,9 @@ func (e *Engine) FileChanged(path string) {
 	}
 	if isYAML(path) && e.underRoots(path) {
 		if _, err := os.Stat(path); err == nil {
-			e.workspace[path] = true
+			if !e.workspace[path] && !e.skipped(path) {
+				e.workspace[path] = true
+			}
 		} else if _, open := e.overlay[path]; !open {
 			delete(e.workspace, path)
 		}
@@ -419,8 +457,9 @@ func (e *Engine) Rescan() {
 	e.workspace = map[string]bool{}
 	e.files = map[string]*fileInfo{}
 	e.rootCache, e.originCache = nil, nil
+	e.ignoredDirs = nil
 	for _, root := range e.roots {
-		for _, f := range collectYAML(root) {
+		for _, f := range e.collectYAML(root) {
 			e.workspace[f] = true
 		}
 	}
@@ -430,33 +469,6 @@ func (e *Engine) Rescan() {
 		}
 	}
 	e.linked = false
-}
-
-var skipDirs = map[string]bool{
-	".git": true, "node_modules": true, ".vscode": true, ".idea": true, "dist": true, "out": true,
-	"build": true, "target": true, "bin": true, "obj": true, ".terraform": true, ".venv": true,
-	"venv": true, "__pycache__": true, ".gradle": true, ".intellijPlatform": true, ".vscode-test": true,
-}
-
-func collectYAML(root string) []string {
-	var out []string
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
-			if p != root && (skipDirs[info.Name()] || strings.HasSuffix(info.Name(), ".partial")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if isYAML(p) {
-			out = append(out, filepath.Clean(p))
-		}
-		return nil
-	})
-	sort.Strings(out)
-	return out
 }
 
 func isYAML(p string) bool {
@@ -588,6 +600,7 @@ func (e *Engine) fullLink() {
 	e.aliases = map[string]pipeline.RepoDecl{}
 	e.aliasFrom = map[string]string{}
 	e.diagCache = map[string][]Diagnostic{}
+	e.reports, e.reportUse = map[string]*PipelineReport{}, map[string]map[string]bool{}
 	e.diagAll = true
 	e.diagGen++
 	e.dirty = map[string]bool{}
@@ -754,6 +767,9 @@ func (e *Engine) invalidateDiag(p string) {
 	e.diagGen++
 	delete(e.diagCache, p)
 	e.diagDirty[p] = true
+	for root := range e.reportUse[p] {
+		e.dropReport(root)
+	}
 }
 
 func (e *Engine) linkFile(f *fileInfo) {

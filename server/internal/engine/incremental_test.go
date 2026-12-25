@@ -19,6 +19,7 @@ type indexState struct {
 	Graph   Graph
 	Stats   []StatSection
 	Repos   []RepoInfo
+	Checks  []PipelineReport
 }
 
 func stateOf(e *Engine) indexState {
@@ -26,13 +27,14 @@ func stateOf(e *Engine) indexState {
 	graph := e.BuildGraph(GraphRequest{})
 	stats := e.Stats()
 	repos := e.Repositories()
+	checks := e.PipelineChecks()
 	for i := range repos {
 		repos[i].Location.Dir = "" // the cache folder differs per engine
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ensureLinked()
-	st := indexState{Diags: map[string][]Diagnostic{}, Forward: map[string][]string{}, Reverse: map[string][]string{}, Aliases: map[string]string{}, Graph: graph, Stats: stats, Repos: repos}
+	st := indexState{Diags: map[string][]Diagnostic{}, Forward: map[string][]string{}, Reverse: map[string][]string{}, Aliases: map[string]string{}, Graph: graph, Stats: stats, Repos: repos, Checks: checks}
 	for p, ds := range diags {
 		if len(ds) > 0 {
 			st.Diags[p] = ds

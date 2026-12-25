@@ -81,7 +81,7 @@ async function onlyView(id, others, elsewhere) {
   await cmd('vscode.moveViews', { viewIds: others, destinationId: elsewhere });
   await cmd(`${id}.focus`);
 }
-const OUR_VIEWS = ['templateTree', 'pipelinesView', 'graphView', 'diagnosticsPanel', 'repositoriesView', 'statsView', 'feedbackView']
+const OUR_VIEWS = ['templateTree', 'pipelinesView', 'graphView', 'repositoriesView', 'statsView', 'feedbackView']
   .map(v => `azure-templates-navigator.${v}`);
 const sidebarView = id => onlyView(`azure-templates-navigator.${id}`,
   OUR_VIEWS.filter(v => v !== `azure-templates-navigator.${id}`), 'workbench.view.explorer');
@@ -206,11 +206,6 @@ const SHOTS = {
     await cmd('workbench.action.closeSidebar');
     await open('extends/platform-templates/pipelines/secure-base.yml', null, { line: 0 });
     await cmd('azure-templates-navigator.expandTemplateGraph');
-  } },
-  // The Diagnostics view: every problem in the workspace.
-  diagnostics: { crop: { w: 0.42, h: 0.75 }, settle: 2500, async setUp() {
-    await open('azure-pipelines.yml', null, { line: 0 });
-    await sidebarView('diagnosticsPanel');
   } },
   // Repositories that templates come from.
   otherRepositories: { crop: { w: 0.42, h: 0.75 }, settle: 2500, async setUp() {

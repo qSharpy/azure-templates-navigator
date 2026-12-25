@@ -108,13 +108,13 @@ Each feature is computed once by `atn` and shown through the IDE's own UI.
 | Pipeline ⇄ template chain | Call Hierarchy (Ctrl+Alt+H); the Azure Templates tool window | Show Call Hierarchy (Shift+Alt+H); the Azure Templates views |
 | Stages / jobs / steps / template calls | Structure view (Cmd/Ctrl+F12) | Outline view, breadcrumbs |
 | Jump to the referenced template | Ctrl/Cmd+click, or the gutter icon on `template:` | Ctrl/Cmd+click |
-| Problems and fixes | Inspections + Alt+Enter; Diagnostics tab | Problems view + quick fixes |
-| Will this pipeline run? | Pipelines tab (your changes, then every pipeline's verdict, failing first); verdict Code Vision above a pipeline; *Check Pipeline Before Running* (editor right-click menu) | Pipelines view (your changes, then every pipeline's verdict, failing first); verdict code lens above a pipeline; *Check Pipeline Before Running* (editor right-click menu, palette) |
+| Problems and fixes | Inspections + Alt+Enter; Diagnostics tab | Problems panel + quick fixes |
+| Will this pipeline run? | Pipelines tab (your changes, then every pipeline's verdict, failing first); verdict Code Vision above a pipeline; *Check Pipeline Before Running* (editor right-click menu) | Pipelines view (your changes, then every pipeline's verdict, failing first); verdict in the status bar and in a code lens above a pipeline; *Check Pipeline Before Running* (editor right-click menu, palette) |
 | Template graph | Graph tab (IntelliJ toolbar and menus) | Graph panel |
 | Graph filters: problems, kinds, repositories, callers/callees | *Only Problems*, *Filter* popup and direction combo in the Graph tab toolbar | Filter bar under the graph toolbar; direction next to *Depth* |
 | Problems by type, most used / mis-called / unused templates, per-repository counts | Stats tab | Stats view |
 | Tips, one feature at a time | *Help → Azure Templates Navigator Tips*; *Get Started* under the bug button in the tool window header; mixed into *Help → Tip of the Day*. After an update, a balloon offers *What's new* | *Get Started* walkthrough (*Help and Feedback* view, *Azure Templates: Get Started*, *Help → Welcome → Walkthroughs*). After an update, a notification offers *What's New* |
-| Report a bug or an idea | Bug button in the Azure Templates tool window header; *Help → Report Azure Templates Navigator Issue…*; *Report to Azure Templates Navigator* in the IDE error dialog | *Help and Feedback* view in the Azure Templates sidebar; bug button on the Dependencies and Diagnostics views; *Azure Templates: Report Issue…* |
+| Report a bug or an idea | Bug button in the Azure Templates tool window header; *Help → Report Azure Templates Navigator Issue…*; *Report to Azure Templates Navigator* in the IDE error dialog | *Help and Feedback* view in the Azure Templates sidebar; bug button on the Dependencies view; *Azure Templates: Report Issue…* |
 
 ## Template graph and stats
 
@@ -152,6 +152,12 @@ With *Problems* or *Repositories*, the direct callers of what matches stay in th
 
 Click a row to open the file (at the problem or reference, where there is one); *Pipelines* and *Repositories* open those views, *Templates* and *External templates* show that kind in the graph. *Show in Graph* centres the graph on that file, filters it to the repository or kind, or shows only problems.
 
+## Which files are checked
+
+Every `.yml` and `.yaml` in the workspace that looks like Azure Pipelines, in any folder except `node_modules`, `.git` and other
+tool folders (`.terraform`, `.venv`, `.gradle`…). Folders named `build`, `bin`, `out`, `dist`, `target` or `obj` are searched
+unless git ignores them: then they hold build output.
+
 ## Settings (identical in both IDEs)
 
 | VS Code key (`azure-templates-navigator.*`) | IntelliJ: Settings → Tools → Azure Templates Navigator | Default |
@@ -170,7 +176,6 @@ Click a row to open the file (at the problem or reference, where there is one); 
 | `repositories.azureDevOpsOrganization` / `azureDevOpsProject` | same | `""` |
 | `repositories.githubEnterpriseHost` | GitHub Enterprise host | `""` |
 | `repositories.gitPath` | git executable | `git` |
-| `azure.enabled` | Offer to check my changes in Azure DevOps | `false` |
 | `azure.keepSnapshots` | Keep the refs/atn/preview/… refs after a check | `false` |
 | `azure.azPath` | Azure CLI (az) | `""` (`az` on the PATH) |
 | `server.path` | Language server binary | bundled |
@@ -267,8 +272,8 @@ In CI the checkout already has credentials for Azure Repos via `System.AccessTok
 Bugs, ideas and feedback go to [GitHub Issues](https://github.com/qSharpy/azure-templates-navigator/issues/new/choose).
 The quickest way is from the IDE, which opens a new issue with the extension, `atn`, IDE and OS versions filled in:
 
-- **VS Code:** the *Help and Feedback* view in the Azure Templates sidebar, the bug button on the Dependencies and
-  Diagnostics views, or *Azure Templates: Report Issue…* in the command palette.
+- **VS Code:** the *Help and Feedback* view in the Azure Templates sidebar, the bug button on the Dependencies
+  view, or *Azure Templates: Report Issue…* in the command palette.
 - **IntelliJ:** the bug button in the Azure Templates tool window header, or *Help → Report Azure Templates Navigator Issue…*. When the plugin throws an exception, IntelliJ's
   error dialog offers *Report to Azure Templates Navigator*, which adds the stack trace to the issue.
 

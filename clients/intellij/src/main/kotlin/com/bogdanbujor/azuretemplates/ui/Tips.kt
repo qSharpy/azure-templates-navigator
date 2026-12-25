@@ -1,7 +1,10 @@
 package com.bogdanbujor.azuretemplates.ui
 
+import com.bogdanbujor.azuretemplates.AtnService
 import com.bogdanbujor.azuretemplates.IssueReport
+import com.bogdanbujor.azuretemplates.int
 import com.bogdanbujor.azuretemplates.lsp.PLUGIN_ID
+import com.bogdanbujor.azuretemplates.obj
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.ide.util.PropertiesComponent
@@ -145,14 +148,29 @@ class ShowTipsAction : DumbAwareAction() {
 }
 
 /**
- * Once per version, one balloon: after an update, What's New and Tips; when no version was
+ * Once per version, one balloon in the first project with pipelines or templates: after an update, What's New and Tips; when no version was
  * recorded yet (a new install, or an update from 2.6 or older), Tips. Stored per IDE, not per project.
  */
 object AtnWelcome {
     private const val KEY = "azure-templates-navigator.lastVersion"
 
+    /** Waits until the server has found a pipeline or template: a project with other YAML gets no balloon. */
     fun announce(project: Project) {
         val version = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.version ?: return
+        if (PropertiesComponent.getInstance().getValue(KEY) == version) return
+        val service = AtnService.getInstance(project)
+        val connection = project.messageBus.connect(service)
+        connection.subscribe(AtnService.TOPIC, AtnService.Listener {
+            service.info().thenAccept { info ->
+                if ((info.obj()?.int("files") ?: 0) > 0) ApplicationManager.getApplication().invokeLater {
+                    connection.disconnect()
+                    if (!project.isDisposed) show(project, version)
+                }
+            }
+        })
+    }
+
+    private fun show(project: Project, version: String) {
         val props = PropertiesComponent.getInstance()
         val seen = props.getValue(KEY)
         if (seen == version) return

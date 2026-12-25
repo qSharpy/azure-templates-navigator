@@ -35,9 +35,6 @@ func (s *Server) azureOptions(p azureParams) engine.AzureOptions {
 func (s *Server) azurePlan(raw json.RawMessage) interface{} {
 	var p azureParams
 	_ = json.Unmarshal(raw, &p)
-	if !s.eng.Settings().Azure.Enabled {
-		return map[string]interface{}{"error": "Checking in Azure DevOps is turned off (azure.enabled)", "disabled": true}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), azureLookup)
 	defer cancel()
 	plan, err := s.eng.AzurePlan(ctx, s.azureOptions(p))
@@ -105,9 +102,6 @@ func (s *Server) azureConnect(raw json.RawMessage) interface{} {
 func (s *Server) azureValidate(raw json.RawMessage) interface{} {
 	var p azureParams
 	_ = json.Unmarshal(raw, &p)
-	if !s.eng.Settings().Azure.Enabled {
-		return map[string]interface{}{"error": "Checking in Azure DevOps is turned off (azure.enabled)"}
-	}
 	if p.PlanID == "" {
 		return map[string]interface{}{"error": "no plan: ask for one with atn/azurePlan and confirm it first"}
 	}

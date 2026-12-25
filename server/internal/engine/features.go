@@ -24,6 +24,9 @@ type ClientFeatures struct {
 	// PlainMarkdown: no emoji and no inline HTML (IntelliJ renders hovers in
 	// its own documentation popup, where neither looks native).
 	PlainMarkdown bool `json:"plainMarkdown"`
+	// Restricted: the user hasn't trusted the folder (VS Code's Restricted
+	// Mode), see Engine.SetRestricted. atn/trusted lifts it.
+	Restricted bool `json:"restricted"`
 }
 
 var (
@@ -370,6 +373,14 @@ func (e *Engine) Complete(path string, line, col int) []CompletionItem {
 	// 1. template path completion: "- template: <cursor>"
 	if m := templateKeyPrefixRe.FindStringIndex(text); m != nil && col >= m[1] {
 		return e.completeTemplatePaths(f, line, m[1], col)
+	}
+
+	// 1b. inside an expression, and names in dependsOn (completion.go)
+	if items, ok := e.completeExpression(f, line, col); ok {
+		return items
+	}
+	if items, ok := completeDependsOn(f, line, col); ok {
+		return items
 	}
 
 	ctx, ok := pipeline.FindCallSite(f.lines, line)

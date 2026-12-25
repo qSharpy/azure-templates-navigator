@@ -3,6 +3,28 @@
 One changelog for the `atn` server, the VS Code extension and the IntelliJ plugin. They share a version.
 For history before 2.0.0, see the CHANGELOGs of the former `azure-templates-vscode-extension` (1.x) and `azure-templates-intellij` (1.x) repositories.
 
+## [2.14.0] — 2026-12-26
+
+Works in more repositories as soon as it is installed, completes more while you type, and has less to configure.
+
+### Added
+
+- **Completion inside expressions**: the file's parameters in `${{ parameters.… }}` (also right after `${{`), variables after `$(` and `variables.` (the file's own, those of the variable templates it includes and of the pipelines that use it, and the predefined ones people use most), and the other stages or jobs in `dependsOn:`.
+- **VS Code: the verdict in the status bar.** The errors or warnings your changes added, else how many pipelines will fail. Click it for the Pipelines view. The number on the view's icon is now up to date before you open the view, too.
+- **VS Code: works in Restricted Mode.** In a folder you haven't trusted yet, pipelines are checked and hover, completion and navigation work. Whatever runs git or uses the network (*My changes*, downloads, *Check in Azure DevOps*) waits until you trust it.
+
+### Changed
+
+- **Pipelines in `build/` are found.** Folders named `build`, `bin`, `out`, `dist`, `target` or `obj` used to be skipped without a word. Now they are skipped only when git ignores them. `atn check` finds them too, so it may report problems it didn't see before.
+- **Faster refreshes in large workspaces**: a pipeline's verdict is worked out again only when a file it covers changes.
+- The *Get Started* and *What's New* notification waits for a workspace with pipelines or templates. It used to show for any YAML, such as Kubernetes manifests.
+- YAML written to an ignored folder by a build is no longer added to the views.
+
+### Removed
+
+- **VS Code: the Diagnostics view.** The Problems panel lists the same problems, and the Pipelines view the ones your changes added. IntelliJ keeps its Diagnostics tab, because its Problems tool window only covers open files.
+- **The `azure.enabled` setting** (*Check my changes in Azure DevOps* in IntelliJ). *Check in Azure DevOps* is always there, and still shows what it will send and asks first.
+
 ## [2.13.0] — 2026-12-25
 
 Easier to start with: no configuration for pipelines in Azure DevOps with code on GitHub, and a Pipelines view without modes.

@@ -253,7 +253,6 @@ async function run() {
   const picked = bases.find(b => b.picked);
   if (bases.length) await api.request('atn/setChangesBase', { ref: 'HEAD' });
   try {
-    await vscode.commands.executeCommand('azure-templates-navigator.showMyChanges'); // the Diagnostics view
     const changes = await waitFor(() => api.request('atn/changes', {}));
     if (!changes.available) {
       console.log('my changes unavailable:', changes.reason); // e.g. a source tarball without .git
@@ -275,40 +274,44 @@ async function run() {
       const { mine } = await pipelineSections();
       assert.ok(/^\d+ new problem/.test(mine.description), `what your changes did: ${mine.description}`);
       assert.ok(mine.children.some(x => x.section && x.label.startsWith('Files changed')), 'the files you changed');
-      // Check in Azure DevOps comes first, also while it is turned off
+      // Check in Azure DevOps comes first, before the first check too
       const check = api.pipelines.getTreeItem(mine.children[0]);
       assert.strictEqual(check.command.command, 'azure-templates-navigator.checkInAzure');
       assert.ok(/^\+\d+ new/.test(row.change.title), 'new problems first in the title');
       const newSection = (await api.pipelines.getChildren(row)).find(c => c.section);
       assert.ok(newSection.label.startsWith('New ('), 'new problems listed under the pipeline');
-      // the Diagnostics view follows the same mode: only the new problem
-      const diag = await waitFor(async () => {
-        const r = await api.diagnostics.getChildren();
-        return r && r[0] && r[0].base && r.some(x => x.file && x.children.some(d => d.diag.message.includes('atnE2eNotAParameter'))) ? r : null;
-      });
-      assert.ok(!diag.some(x => x.file && x.children.some(d => !d.diag.message.includes('atnE2eNotAParameter'))), 'only new problems in My changes');
+      // the status bar says so without the view being open
+      await waitFor(() => /new pipeline error/.test(api.status.text));
+      console.log('status bar:', api.status.text);
       await vscode.commands.executeCommand('workbench.action.files.revert');
     }
-    await vscode.commands.executeCommand('azure-templates-navigator.showAllPipelines');
   } finally {
     if (bases.length) await api.request('atn/setChangesBase', { ref: picked ? picked.ref : '' });
   }
 
-  // 12. Check in Azure DevOps: off by default. Turned on, the plan says why the samples can't be checked (they aren't
-  //     on Azure Repos, so nothing reaches the network).
+  // 12. Check in Azure DevOps: the plan says why the samples can't be checked (they aren't on Azure Repos, so nothing
+  //     reaches the network). There is no setting to turn on first.
   {
-    const off = await api.request('atn/azurePlan', {});
-    assert.ok(off && off.disabled, 'Azure checks are off by default');
-    const config = vscode.workspace.getConfiguration('azure-templates-navigator');
-    await config.update('azure.enabled', true, vscode.ConfigurationTarget.Global);
-    const plan = await waitFor(async () => {
-      const p = await api.request('atn/azurePlan', {});
-      return p && !p.disabled ? p : null;
-    });
-    assert.ok(plan.error, `no plan for the samples: ${JSON.stringify(plan)}`);
+    const plan = await api.request('atn/azurePlan', {});
+    assert.ok(plan && plan.error, `no plan for the samples: ${JSON.stringify(plan)}`);
     const bad = await api.request('atn/azureConnect', { repo: 'contoso/shop', link: 'https://example.com' });
     assert.ok(/isn't an Azure DevOps address/.test(bad.error), JSON.stringify(bad));
-    await config.update('azure.enabled', undefined, vscode.ConfigurationTarget.Global);
+  }
+
+  // 13. completion inside an expression and in dependsOn, in an unsaved document. A name typed after `${{` closes it.
+  {
+    const editor = await vscode.window.showTextDocument(doc);
+    const labels = async (text) => {
+      await editor.edit(e => e.insert(new vscode.Position(doc.lineCount, 0), `\n${text}`));
+      const last = doc.lineCount - 1;
+      const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, doc.lineAt(last).range.end);
+      return list.items.map(i => (typeof i.label === 'string' ? i.label : i.label.label));
+    };
+    const vars = await labels('# $(');
+    assert.ok(vars.includes('Build.SourceBranch'), `variables: ${vars.slice(0, 5)}`);
+    const exprs = await labels('# ${{ ');
+    assert.ok(exprs.some(l => l.startsWith('variables.')), `expressions: ${exprs.slice(0, 5)}`);
+    await vscode.commands.executeCommand('workbench.action.files.revert');
   }
 
   await vscode.commands.executeCommand('workbench.view.extension.azure-templates-navigator');
