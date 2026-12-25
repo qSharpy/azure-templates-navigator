@@ -123,7 +123,16 @@ class AtnService(private val project: Project) : Disposable {
             s?.setChangesBase(JsonObject().apply { addProperty("ref", ref) }) ?: CompletableFuture.completedFuture(null)
         }
 
-    /** What a check in Azure DevOps would do (reads only): a plan, or {error}. */
+    /**
+     * Remembers which Azure DevOps organization runs the pipelines of GitHub repository [repo]
+     * ("" = the project's): [link] is a pipeline's address, or an organization. "" forgets it.
+     * {repo, organization, project, pipelines}, or {error}.
+     */
+    fun azureConnect(repo: String, link: String) = call {
+        it.azureConnect(JsonObject().apply { addProperty("repo", repo); addProperty("link", link) })
+    }
+
+    /** What a check in Azure DevOps would do (reads only): a plan, or {error} (with need: signIn, cli, organization). */
     fun azurePlan() = call { it.azurePlan(JsonObject()) }
 
     /** Starts the check of the plan the user confirmed: {started} or {error}. */

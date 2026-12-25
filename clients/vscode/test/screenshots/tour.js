@@ -123,11 +123,9 @@ const SHOTS = {
     const l = editor.selection.active.line;
     const c = editor.document.lineAt(l).text.indexOf('testProject') + 'testProject'.length;
     await editor.edit(e => e.insert(new vscode.Position(l, c), 'Path'));
-    await cmd('azure-templates-navigator.showMyChanges');
     await sidebarView('pipelinesView');
   }, async cleanUp() {
     await cmd('workbench.action.files.revert');
-    await cmd('azure-templates-navigator.showAllPipelines');
   } },
   // Hover on a template call: its parameters.
   hoverParameters: { crop: { x: 0.05, y: 0.12, w: 0.62, h: 0.62 }, settle: 1500, async setUp() {

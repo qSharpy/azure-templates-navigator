@@ -103,7 +103,7 @@ The repository is resolved from, in order:
 
 The cache is a shallow, read-only git fetch of the exact `ref`. It uses your existing git credentials (SSH, Git Credential Manager, `gh auth setup-git`) and never prompts.
 
-- **Azure Repos.** Organization and project are read from your repo's remote. If they can't be inferred, set `repositories.azureDevOpsOrganization`.
+- **Azure Repos.** Organization and project are read from your repo's remote. If your code is on GitHub and the pipelines are in Azure DevOps, *Check in Azure DevOps* finds them on its own, or asks for a link to the pipeline.
 - **Team-wide settings.** Commit a `.azure-templates-navigator.json` next to your pipelines:
 
 ```json

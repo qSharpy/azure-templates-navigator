@@ -81,6 +81,8 @@ type Server struct {
 	UserName string
 	Repos    []Repo
 	Defs     []Def
+	// Accounts are the organizations the user belongs to; only Org answers.
+	Accounts []string
 	PageSize int // definitions per page (0 = all at once)
 	Preview  PreviewFunc
 	// Throttle answers this many requests with 429 (Retry-After: 0) first.
@@ -163,6 +165,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if parts[0] == "_apis" { // app.vssps.visualstudio.com
+		s.accounts(w, r, strings.Join(parts, "/"))
+		return
+	}
 	if len(parts) < 2 || !strings.EqualFold(parts[0], s.Org) {
 		writeJSON(w, 404, map[string]string{"message": "TF400898: organization not found", "typeKey": "NotFound"})
 		return
@@ -224,6 +230,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]interface{}{"count": len(out), "value": out})
 	case len(parts) == 4 && parts[1] == "_apis" && parts[2] == "build" && parts[3] == "definitions":
 		s.definitions(w, r, parts[0])
+	case len(parts) == 5 && parts[1] == "_apis" && parts[2] == "build" && parts[3] == "definitions":
+		for _, d := range s.Defs {
+			if strconv.Itoa(d.ID) == parts[4] && strings.EqualFold(d.Project, parts[0]) {
+				writeJSON(w, 200, s.defJSON(d))
+				return
+			}
+		}
+		writeJSON(w, 404, map[string]string{"message": "The build definition does not exist.", "typeKey": "DefinitionNotFoundException"})
+	case len(parts) == 5 && parts[1] == "_apis" && parts[2] == "build" && parts[3] == "builds":
+		// a run's id is its pipeline's times 100
+		n, _ := strconv.Atoi(parts[4])
+		writeJSON(w, 200, map[string]interface{}{"id": n, "definition": map[string]interface{}{"id": n / 100}})
 	case len(parts) == 5 && parts[1] == "_apis" && parts[2] == "pipelines" && parts[4] == "preview":
 		id, _ := strconv.Atoi(parts[3])
 		found := false
@@ -241,9 +259,42 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// accounts answers the profile and organization list of the signed-in user.
+func (s *Server) accounts(w http.ResponseWriter, r *http.Request, path string) {
+	if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, "Bearer ") || (s.Token != "" && auth != "Bearer "+s.Token) {
+		writeJSON(w, 401, Fixture("unauthorized.json"))
+		return
+	}
+	switch {
+	case path == "_apis/profile/profiles/me":
+		writeJSON(w, 200, map[string]string{"id": s.UserID, "publicAlias": s.UserID, "displayName": s.UserName})
+	case path == "_apis/accounts" && r.URL.Query().Get("memberId") == s.UserID:
+		out := []map[string]string{}
+		for _, a := range s.Accounts {
+			out = append(out, map[string]string{"accountId": a, "accountName": a})
+		}
+		writeJSON(w, 200, map[string]interface{}{"count": len(out), "value": out})
+	default:
+		writeJSON(w, 404, map[string]string{"message": "not faked: " + r.URL.Path})
+	}
+}
+
 func (s *Server) repoJSON(rp Repo) map[string]interface{} {
 	return map[string]interface{}{"id": rp.ID, "name": rp.Name, "remoteUrl": rp.RemoteURL, "defaultBranch": "refs/heads/main",
 		"project": map[string]interface{}{"name": rp.Project}}
+}
+
+func (s *Server) defJSON(d Def) map[string]interface{} {
+	typ := d.RepoType
+	if typ == "" {
+		typ = "TfsGit"
+	}
+	return map[string]interface{}{
+		"id": d.ID, "name": d.Name, "path": "\\",
+		"process":    map[string]interface{}{"type": 2, "yamlFilename": d.YAMLFilename},
+		"repository": map[string]interface{}{"id": d.RepoID, "type": typ},
+		"_links":     map[string]interface{}{"web": map[string]interface{}{"href": fmt.Sprintf("%s/%s/%s/_build/definition?definitionId=%d", s.URL, s.Org, d.Project, d.ID)}},
+	}
 }
 
 func (s *Server) definitions(w http.ResponseWriter, r *http.Request, project string) {
@@ -259,12 +310,7 @@ func (s *Server) definitions(w http.ResponseWriter, r *http.Request, project str
 			(q.Get("repositoryType") != "" && !strings.EqualFold(q.Get("repositoryType"), typ)) {
 			continue
 		}
-		all = append(all, map[string]interface{}{
-			"id": d.ID, "name": d.Name, "path": "\\",
-			"process":    map[string]interface{}{"type": 2, "yamlFilename": d.YAMLFilename},
-			"repository": map[string]interface{}{"id": d.RepoID, "type": typ},
-			"_links":     map[string]interface{}{"web": map[string]interface{}{"href": fmt.Sprintf("%s/%s/%s/_build/definition?definitionId=%d", s.URL, s.Org, project, d.ID)}},
-		})
+		all = append(all, s.defJSON(d))
 	}
 	start, _ := strconv.Atoi(q.Get("continuationToken"))
 	end := len(all)

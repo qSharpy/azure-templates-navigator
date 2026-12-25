@@ -74,6 +74,9 @@ interface AtnLanguageServer : LanguageServer {
     @JsonRequest("atn/azurePlan")
     fun azurePlan(params: JsonObject): CompletableFuture<JsonElement?>
 
+    @JsonRequest("atn/azureConnect")
+    fun azureConnect(params: JsonObject): CompletableFuture<JsonElement?>
+
     @JsonRequest("atn/azureValidate")
     fun azureValidate(params: JsonObject): CompletableFuture<JsonElement?>
 

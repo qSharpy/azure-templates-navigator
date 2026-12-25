@@ -15,7 +15,7 @@ const vscode = require('vscode');
 const { LanguageClient, State } = require('vscode-languageclient/node');
 const { DependencyTreeProvider, DiagnosticsTreeProvider, PipelinesTreeProvider, RepositoriesTreeProvider, StatsTreeProvider, FeedbackTreeProvider } = require('./src/views');
 const { GraphViewProvider } = require('./src/graphView');
-const { issueUrl, CHANGELOG_URL, REVIEW_URL } = require('./src/issue');
+const { issueUrl, CHANGELOG_URL, REVIEW_URL, DOCS_URL } = require('./src/issue');
 
 const SECTION = 'azure-templates-navigator';
 
@@ -162,18 +162,17 @@ async function activate(context) {
   const execute = (command, args) => request('workspace/executeCommand', { command, arguments: args || [] });
 
   const tree = new DependencyTreeProvider(request);
-  // The Pipelines and Diagnostics views share one mode: 'all' (everything)
-  // or 'changes' (what your work changed), remembered per workspace.
+  // The Diagnostics view lists 'all' problems or only the ones your work
+  // added ('changes'), remembered per workspace.
   const mode = context.workspaceState.get('pipelinesMode', 'all');
   const diagnostics = new DiagnosticsTreeProvider(request, mode);
-  const pipelines = new PipelinesTreeProvider(request, mode);
-  const setPipelinesMode = async mode => {
-    pipelines.setMode(mode);
+  const pipelines = new PipelinesTreeProvider(request);
+  const setProblemsMode = async mode => {
     diagnostics.setMode(mode);
     await context.workspaceState.update('pipelinesMode', mode);
-    await vscode.commands.executeCommand('setContext', `${SECTION}.pipelinesMode`, mode);
+    await vscode.commands.executeCommand('setContext', `${SECTION}.problemsMode`, mode);
   };
-  vscode.commands.executeCommand('setContext', `${SECTION}.pipelinesMode`, pipelines.mode);
+  vscode.commands.executeCommand('setContext', `${SECTION}.problemsMode`, mode);
   const repositories = new RepositoriesTreeProvider(request);
   const stats = new StatsTreeProvider(request);
   const graph = new GraphViewProvider(context, request);
@@ -203,24 +202,15 @@ async function activate(context) {
       ? { value: n, tooltip: `${errors} ${mode === 'changes' ? 'new ' : ''}error(s), ${warnings} ${mode === 'changes' ? 'new ' : ''}warning(s)` }
       : undefined;
   };
-  // Next to the view title. All: "2 of 7 will fail", the badge counts
-  // failing pipelines. My changes: "since main · 2 new errors", the badge
-  // counts new errors.
-  pipelines.onSummary = ({ mode, reports, changes }) => {
-    if (mode === 'changes') {
-      const c = changes && changes.available ? changes : null;
-      const n = c ? c.newErrors + c.newWarnings : 0;
-      pipelinesView.description = !c ? 'my changes' : `since ${c.label} · ` + (n ? `${n} new problem${n === 1 ? '' : 's'}` : 'no new problems');
-      pipelinesView.badge = c && c.newErrors ? { value: c.newErrors, tooltip: `${c.newErrors} new error(s) since ${c.label}` } : undefined;
-      return;
-    }
-    const failing = (reports || []).filter(r => r.verdict === 'fail').length;
-    const warned = (reports || []).filter(r => r.verdict === 'warn').length;
-    const fresh = (reports || []).reduce((n, r) => n + (r.change ? r.change.new : 0), 0);
-    pipelinesView.description = (!reports ? '' : failing ? `${failing} of ${reports.length} will fail`
-      : warned ? `${warned} of ${reports.length} may fail` : reports.length ? `all ${reports.length} OK` : '')
-      + (fresh ? ` · +${fresh} new` : '');
-    pipelinesView.badge = failing ? { value: failing, tooltip: `${failing} pipeline(s) will fail when queued` } : undefined;
+  // Next to the view title: "2 of 7 will fail". The badge counts the errors
+  // your changes added, so it stays quiet about older ones.
+  pipelines.onSummary = ({ reports, changes }) => {
+    const all = reports || [];
+    const failing = all.filter(r => r.verdict === 'fail').length;
+    const warned = all.filter(r => r.verdict === 'warn').length;
+    pipelinesView.description = failing ? `${failing} of ${all.length} will fail` : warned ? `${warned} of ${all.length} may fail` : all.length ? `all ${all.length} OK` : '';
+    const n = changes && changes.available ? changes.newErrors : 0;
+    pipelinesView.badge = n ? { value: n, tooltip: `${n} new error${n === 1 ? '' : 's'} from your changes` } : undefined;
   };
   tree.onTitle = title => { treeView.description = title; };
   context.subscriptions.push(vscode.window.registerTreeDataProvider(`${SECTION}.feedbackView`, new FeedbackTreeProvider()));
@@ -254,6 +244,28 @@ async function activate(context) {
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider('atn-azure', {
     provideTextDocumentContent: uri => expansions.get(uri.path) || '',
   }));
+
+  // A plan or connection that failed, with the way to fix it.
+  const azureProblem = async ({ error, need, command, repo, candidates }) => {
+    if (need === 'organization') return commands.connectAzure({ repo, candidates, reason: error, check: true });
+    const install = 'Install Azure CLI', signIn = 'Sign In', log = 'Show Log';
+    const text = need === 'cli' ? 'Checking in Azure DevOps signs you in with the Azure CLI (az), which isn\'t installed. Install it, restart VS Code, then check again.'
+      : need === 'signIn' ? 'Sign in to Azure DevOps to check your pipelines.' : `Can't check in Azure DevOps: ${error}`;
+    if (need) output.appendLine(`[azure] ${error}`);
+    const pick = await vscode.window.showErrorMessage(text, ...(need === 'cli' ? [install] : need === 'signIn' ? [signIn] : []), log);
+    if (pick === log) output.show();
+    if (pick === install) await vscode.env.openExternal(vscode.Uri.parse('https://learn.microsoft.com/cli/azure/install-azure-cli'));
+    if (pick === signIn) {
+      const az = vscode.workspace.getConfiguration(SECTION).get('azure.azPath');
+      const terminal = vscode.window.createTerminal('Azure DevOps sign-in');
+      terminal.show();
+      // a path with spaces needs quotes, and PowerShell a call operator for them
+      const quoted = /pwsh|powershell/i.test(vscode.env.shell) ? `& "${az}"` : `"${az}"`;
+      terminal.sendText(az ? command.replace(/^az\b/, () => quoted) : command);
+      const again = await vscode.window.showInformationMessage('Finish signing in (in your browser or the terminal), then check again.', 'Check Again');
+      if (again) return commands.checkInAzure();
+    }
+  };
 
   const commands = {
     openTemplate: (a = {}) => openFile(a.filePath, { beside: !!a.beside, line: a.line }),
@@ -321,9 +333,10 @@ async function activate(context) {
         selection: new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character),
       });
     },
-    // Pipelines view title: switch between every pipeline and your changes.
-    showMyChanges: () => setPipelinesMode('changes'),
-    showAllPipelines: () => setPipelinesMode('all'),
+    // Diagnostics view title: every problem, or only the ones you added.
+    showMyChanges: () => setProblemsMode('changes'),
+    showAllPipelines: () => setProblemsMode('all'),
+    pipelinesHelp: () => vscode.env.openExternal(vscode.Uri.parse(`${DOCS_URL}#the-pipelines-view`)),
     // What "my changes" are compared with: automatic, uncommitted only, a
     // branch, or any ref typed in. Stored per branch (git config).
     chooseChangesBase: async () => {
@@ -352,42 +365,43 @@ async function activate(context) {
         vscode.window.showErrorMessage(`Can't compare with ${ref}: ${err && err.message}`);
         return;
       }
-      await setPipelinesMode('changes');
       refreshViews();
     },
-    // Pipelines view (My changes): Azure DevOps compiles the pipelines your
+    // Pipelines view: Azure DevOps compiles the pipelines your
     // changes reach, at the base and with your changes. The server makes a
     // plan (reads only), the user confirms it, and the server runs exactly
     // that plan (atn/azureValidate refuses another one).
     checkInAzure: async () => {
       const config = vscode.workspace.getConfiguration(SECTION);
       if (!config.get('azure.enabled')) {
-        const on = await vscode.window.showInformationMessage(
-          'Check your changes in Azure DevOps?',
-          { modal: true, detail: 'Azure DevOps compiles each pipeline your changes reach, at the base and with your changes, without running it. Your changed YAML files are pushed to a refs/atn/preview/… ref of their repository first (no branch, no CI run), and you confirm each check. Signs in with the Azure CLI.' },
-          'Turn On');
-        if (on !== 'Turn On') return;
-        await config.update('azure.enabled', true, vscode.workspace.workspaceFolders ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+        // Clicking it is asking for it: nothing is sent before the dialog
+        // below, which says what will be.
+        await config.update('azure.enabled', true, vscode.ConfigurationTarget.Global);
+        if (!vscode.workspace.getConfiguration(SECTION).get('azure.enabled')) {
+          await config.update('azure.enabled', true, vscode.ConfigurationTarget.Workspace); // the workspace turns it off
+        }
         await new Promise(r => setTimeout(r, 300)); // let the server see the setting
       }
-      const plan = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Azure DevOps: working out what to check…' },
+      const plan = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Azure DevOps: finding your pipelines…' },
         () => request('atn/azurePlan', {}));
       if (!plan) return;
       if (plan.error) {
-        const pick = await vscode.window.showErrorMessage(`Can't check in Azure DevOps: ${plan.error}`, 'Show Output');
-        if (pick) output.show();
+        await azureProblem(plan);
         return;
       }
       const skipped = plan.pipelines.filter(p => p.skip).map(p => `${p.relativePath}: ${p.skip}`);
       if (!plan.checkable) {
-        vscode.window.showInformationMessage(`Nothing to check in Azure DevOps.${skipped.length ? ' ' + skipped.join('; ') : ''}`);
+        const connect = 'Connect to Azure DevOps…';
+        const pick = await vscode.window.showInformationMessage(`Nothing to check in Azure DevOps.${skipped.length ? ' ' + skipped.join('; ') : ''}`,
+          ...(plan.connectRepo ? [connect] : []));
+        if (pick === connect) await vscode.commands.executeCommand(`${SECTION}.connectAzure`, { repo: plan.connectRepo, check: true });
         return;
       }
       // pushing to GitHub (with the user's own credentials) asks again, even
       // after "Always" for Azure Repos pushes
       const consentKey = `azureConsent:${plan.organization}${plan.snapshots.some(s => s.github) ? ':github' : ''}`;
       if (!context.workspaceState.get(consentKey)) {
-        const lines = [plan.summary, ''];
+        const lines = ['Azure DevOps compiles each pipeline before and after your changes, and shows what differs. Nothing runs.', '', plan.summary, ''];
         for (const s of plan.snapshots) {
           lines.push(`Pushed to ${s.ref} in ${s.repo}${s.github ? ' (GitHub, with your own git credentials)' : ''}:`);
           for (const f of s.files) lines.push(`  ${f.status} ${f.relativePath}`);
@@ -402,7 +416,7 @@ async function activate(context) {
         if (!pick) return;
         if (pick === 'Always for This Workspace') await context.workspaceState.update(consentKey, true);
       }
-      await setPipelinesMode('changes');
+      await vscode.commands.executeCommand(`${SECTION}.pipelinesView.focus`);
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Azure DevOps', cancellable: true }, (progress, token) =>
         new Promise(resolve => {
           let last = 0;
@@ -428,6 +442,74 @@ async function activate(context) {
           });
         }));
       refreshViews();
+    },
+    // Which Azure DevOps organization runs this GitHub repository's pipelines?
+    // Usually found on its own; this is for when it isn't, or to change it.
+    // {repo, reason, candidates}: from a check that couldn't tell. {check}:
+    // go on with the check once connected.
+    connectAzure: async (a = {}) => {
+      const paste = {
+        label: '$(link) Paste a link to the pipeline', link: true,
+        detail: 'Open the pipeline in Azure DevOps and copy the address from your browser',
+      };
+      const items = (a.candidates || []).filter(c => c.pipelines.length)
+        .map(c => ({ label: `$(organization) ${c.organization}`, detail: `Pipelines: ${c.pipelines.join(', ')}`, organization: c.organization }));
+      items.push(paste);
+      items.push({ label: '$(search) Find it automatically', detail: 'Look for this repository\'s pipelines in every organization you belong to', search: true });
+      items.push({ label: '$(link-external) Open Azure DevOps', detail: 'To find the pipeline and copy its address', open: true });
+      let link, ask = true;
+      if (a.reason) {
+        // a dialog, because the reason doesn't fit in a quick pick
+        const [choose, pasteLink, open] = ['Choose Organization…', 'Paste Pipeline Link…', 'Open Azure DevOps'];
+        const pick = await vscode.window.showInformationMessage('Where do this repository\'s pipelines run?', {
+          modal: true,
+          detail: `${a.reason}.\n\nOpen the pipeline in Azure DevOps, copy the address from your browser and paste it here. You only do this once.`,
+        }, ...(items.length > 3 ? [choose] : []), pasteLink, open);
+        if (!pick) return;
+        if (pick === open) await vscode.env.openExternal(vscode.Uri.parse('https://dev.azure.com'));
+        ask = pick === choose;
+      }
+      while (ask) {
+        const pick = await vscode.window.showQuickPick(items, {
+          title: 'Where do this repository\'s pipelines run?', ignoreFocusOut: true,
+          placeHolder: 'Needed once, only for code on GitHub with pipelines in Azure DevOps',
+        });
+        if (!pick) return;
+        if (pick.open) { await vscode.env.openExternal(vscode.Uri.parse('https://dev.azure.com')); continue; }
+        if (pick.search) {
+          await request('atn/azureConnect', { repo: a.repo, link: '' }); // forget
+          return commands.checkInAzure();
+        }
+        link = pick.organization;
+        break;
+      }
+      let error, typed = '';
+      for (;;) {
+        if (!link) {
+          link = await vscode.window.showInputBox({
+            title: 'Paste a link to the pipeline', ignoreFocusOut: true, value: typed,
+            prompt: error || 'Open the pipeline in Azure DevOps and copy the address from your browser',
+            placeHolder: 'https://dev.azure.com/my-org/my-project/_build?definitionId=12',
+          });
+          if (!link) return;
+        }
+        const res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Azure DevOps: connecting…' },
+          () => request('atn/azureConnect', { repo: a.repo, link }));
+        if (!res) return;
+        if (!res.error) {
+          const done = `${res.repo} is connected to ${res.organization}/${res.project} (${res.pipelines.slice(0, 3).join(', ')}${res.pipelines.length > 3 ? '…' : ''}).`;
+          if (a.check) {
+            vscode.window.setStatusBarMessage(`$(check) ${done}`, 5000);
+            return commands.checkInAzure();
+          }
+          const next = await vscode.window.showInformationMessage(done, 'Check in Azure DevOps');
+          return next ? commands.checkInAzure() : undefined;
+        }
+        if (res.need) return azureProblem(res);
+        error = `⚠ ${res.error[0].toUpperCase()}${res.error.slice(1)}`;
+        typed = link;
+        link = undefined;
+      }
     },
     // An "Expanded YAML changed" row: Azure's expansion at the base and with
     // your changes, side by side.

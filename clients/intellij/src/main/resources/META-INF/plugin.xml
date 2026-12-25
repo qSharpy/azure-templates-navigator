@@ -109,6 +109,7 @@
              shared/tips/tips.json: add a tip there, then list it here in the same order (TipsParityTest). -->
         <tipAndTrick file="AzureTemplates_pipelineVerdict.html"/>
         <tipAndTrick file="AzureTemplates_myChanges.html"/>
+        <tipAndTrick file="AzureTemplates_checkInAzure.html"/>
         <tipAndTrick file="AzureTemplates_hoverParameters.html"/>
         <tipAndTrick file="AzureTemplates_completeRequired.html"/>
         <tipAndTrick file="AzureTemplates_quickFixes.html"/>

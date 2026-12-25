@@ -3,8 +3,10 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
+	"github.com/qSharpy/azure-templates-navigator/server/internal/azure"
 	"github.com/qSharpy/azure-templates-navigator/server/internal/engine"
 )
 
@@ -36,11 +38,11 @@ func (s *Server) azurePlan(raw json.RawMessage) interface{} {
 	if !s.eng.Settings().Azure.Enabled {
 		return map[string]interface{}{"error": "Checking in Azure DevOps is turned off (azure.enabled)", "disabled": true}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), azureLookup)
 	defer cancel()
 	plan, err := s.eng.AzurePlan(ctx, s.azureOptions(p))
 	if err != nil {
-		return map[string]interface{}{"error": err.Error()}
+		return azureFailure(err)
 	}
 	type pipe struct {
 		engine.AzurePlanPipeline
@@ -53,7 +55,49 @@ func (s *Server) azurePlan(raw json.RawMessage) interface{} {
 	return map[string]interface{}{
 		"id": plan.ID, "organization": plan.Organization, "project": plan.Project, "user": plan.User, "base": plan.Base,
 		"pipelines": pipes, "snapshots": plan.Snapshots, "summary": plan.Summary, "checkable": plan.Checkable(),
+		"connectRepo": plan.ConnectRepo,
 	}
+}
+
+// azureLookup bounds a plan: finding a GitHub repository's pipelines may
+// search several organizations (a request runs on its own worker).
+const azureLookup = 150 * time.Second
+
+// azureFailure is {error}, with what the client can offer to fix it: need
+// "signIn" (run command), "cli" (install the Azure CLI, then the command) or
+// "organization" (atn/azureConnect for repo, with candidates to pick from).
+func azureFailure(err error) map[string]interface{} {
+	out := map[string]interface{}{"error": err.Error()}
+	var sign *azure.SignInError
+	var org *engine.AzureNeedsOrganization
+	switch {
+	case errors.As(err, &sign):
+		out["need"], out["command"] = "signIn", sign.Command
+		if sign.NoCLI {
+			out["need"] = "cli"
+		}
+	case errors.As(err, &org):
+		out["need"], out["error"], out["repo"], out["candidates"] = "organization", org.Reason, org.Repo, org.Candidates
+	}
+	return out
+}
+
+// azureConnect answers atn/azureConnect {link, repo?}: which organization
+// runs the pipelines of a GitHub repository (engine.AzureConnect), or
+// {error}. An empty link forgets it.
+func (s *Server) azureConnect(raw json.RawMessage) interface{} {
+	var p struct {
+		Link string `json:"link"`
+		Repo string `json:"repo"`
+	}
+	_ = json.Unmarshal(raw, &p)
+	ctx, cancel := context.WithTimeout(context.Background(), azureLookup)
+	defer cancel()
+	c, err := s.eng.AzureConnect(ctx, p.Repo, p.Link)
+	if err != nil {
+		return azureFailure(err)
+	}
+	return c
 }
 
 // azureValidate answers atn/azureValidate {planId, uris?}: {started: true}

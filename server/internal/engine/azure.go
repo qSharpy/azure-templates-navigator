@@ -83,6 +83,9 @@ type AzurePlan struct {
 	Pipelines    []AzurePlanPipeline `json:"pipelines"`
 	Snapshots    []AzurePlanSnapshot `json:"snapshots"`
 	Summary      string              `json:"summary"`
+	// ConnectRepo is a GitHub repository with a pipeline that wasn't found in
+	// the organization: another one may have it (AzureConnect).
+	ConnectRepo string `json:"connectRepo,omitempty"`
 
 	// what Run needs, gathered when the plan was made
 	org      string
@@ -128,6 +131,8 @@ type azRepo struct {
 	// the base, on selfRef (the remote branch that holds it).
 	override bool
 	selfRef  string
+	// defs: its pipelines, when finding the organization already found them
+	defs []azure.Definition
 }
 
 type azAlias struct {
@@ -474,27 +479,10 @@ func (e *Engine) AzurePlan(ctx context.Context, opt AzureOptions) (*AzurePlan, e
 		}
 		pp.repo.name, pp.repo.project = unescape(rm.Repo), unescape(rm.Project)
 	}
-	// GitHub: the remote doesn't say which organization runs its pipelines.
-	// The settings do, else the Azure Repos pipelines or repositories of
-	// this check (a GitHub pipeline with its templates on Azure Repos).
+	// GitHub: the remote doesn't say which organization runs its pipelines
 	if len(ghPipes) > 0 {
-		org := s.Repositories.AzureDevOpsOrganization
-		if org == "" {
-			org = plan.org
-		}
-		if org == "" {
-			org = azureReposOrg(plan.repos)
-		}
-		switch {
-		case org == "":
-			return nil, fmt.Errorf("%s is on GitHub, and atn can't tell which Azure DevOps organization runs its pipelines. "+
-				"Set 'repositories.azureDevOpsOrganization' (and 'repositories.azureDevOpsProject' to look in one project only)", ghPipes[0].repo.github)
-		case plan.org != "" && !strings.EqualFold(org, plan.org):
-			for _, pp := range ghPipes {
-				skip[pp] = "in another organization (" + org + ")"
-			}
-		default:
-			plan.org = org
+		if err := e.githubOrganizations(ctx, plan, s, ghPipes, skip); err != nil {
+			return nil, err
 		}
 	}
 	// changed repositories reached only through an alias
@@ -511,7 +499,7 @@ func (e *Engine) AzurePlan(ctx context.Context, opt AzureOptions) (*AzurePlan, e
 	}
 	if plan.org == "" {
 		if len(plan.pipes) == 0 {
-			return nil, errors.New("your changes reach no pipeline")
+			return nil, errors.New("you haven't changed a pipeline, or a template one uses, since " + r.Label)
 		}
 		return nil, errors.New("none of the pipelines your changes reach is in an Azure Repos or GitHub repository")
 	}
@@ -567,6 +555,9 @@ func (e *Engine) AzurePlan(ctx context.Context, opt AzureOptions) (*AzurePlan, e
 			skip[pp] = "not registered in Azure DevOps"
 			if pp.repo.github != "" {
 				skip[pp] = fmt.Sprintf("no YAML pipeline in %s reads it from GitHub repository %s", plan.org, pp.repo.github)
+				if plan.ConnectRepo == "" {
+					plan.ConnectRepo = pp.repo.github
+				}
 			}
 			continue
 		}
@@ -792,7 +783,8 @@ func explainAzureError(err error, c *azure.Client, ctx context.Context) error {
 		if he.Status == 403 {
 			return fmt.Errorf("Azure DevOps organization %s refused%s: %s. Previews need the 'View builds' and 'Queue builds' permissions", c.Org, who, he.Message)
 		}
-		return fmt.Errorf("Azure DevOps organization %s rejected the token%s: %s. Run `%s`", c.Org, who, he.Message, azure.LoginHint(c.Tenant(ctx)))
+		cmd := azure.LoginHint(c.Tenant(ctx))
+		return &azure.SignInError{Message: fmt.Sprintf("Azure DevOps organization %s rejected the token%s: %s. Run `%s`", c.Org, who, he.Message, cmd), Command: cmd}
 	}
 	return err
 }
@@ -1301,72 +1293,6 @@ func azureReposOrg(rs map[string]*azRepo) string {
 		}
 	}
 	return ""
-}
-
-// maxProjectsSearched bounds the search for a GitHub repository's pipelines
-// when no project is set.
-const maxProjectsSearched = 100
-
-// githubDefinitions finds the definitions of the GitHub repositories the
-// checked pipelines live in: in the project set in the settings, else in
-// every project of the organization. It also sets each repository's push
-// target: its origin, with the user's own git credentials.
-func (e *Engine) githubDefinitions(ctx context.Context, plan *AzurePlan, s Settings, userID string, ghPipes []*azPipe, skip map[*azPipe]string, defsByRepo map[*azRepo][]azure.Definition) error {
-	need := map[*azRepo]bool{}
-	for _, pp := range ghPipes {
-		if skip[pp] == "" {
-			need[pp.repo] = true
-		}
-	}
-	for _, rp := range plan.repos {
-		if rp.github != "" {
-			rp.remoteURL = redactURL(repos.OriginURL(rp.top))
-			rp.origin = "origin"
-			rp.ref = azure.RefName(userID, rp.branch)
-		}
-	}
-	if len(need) == 0 {
-		return nil
-	}
-	projects := []string{s.Repositories.AzureDevOpsProject}
-	if projects[0] == "" {
-		all, err := plan.client.Projects(ctx)
-		if err != nil {
-			return explainAzureError(err, plan.client, ctx)
-		}
-		if len(all) > maxProjectsSearched {
-			for _, pp := range ghPipes {
-				if skip[pp] == "" {
-					skip[pp] = fmt.Sprintf("%s has %d projects: set 'repositories.azureDevOpsProject' to the one whose pipelines read %s", plan.org, len(all), pp.repo.github)
-				}
-			}
-			return nil
-		}
-		projects = all
-	}
-	tops := make([]string, 0, len(need))
-	for rp := range need {
-		tops = append(tops, rp.top)
-	}
-	sort.Strings(tops)
-	for _, top := range tops {
-		rp := plan.repos[top]
-		for _, project := range projects {
-			defs, err := plan.client.DefinitionsFor(ctx, project, azure.RepoTypeGitHub, rp.github)
-			if err != nil {
-				if azure.IsAuth(err) && len(projects) == 1 {
-					return explainAzureError(err, plan.client, ctx)
-				}
-				e.Log(fmt.Sprintf("[azure] definitions of %s in %s: %v", rp.github, project, err))
-				continue
-			}
-			defsByRepo[rp] = append(defsByRepo[rp], defs...)
-		}
-		// lowest id first across projects too
-		d := defsByRepo[rp]
-		sort.Slice(d, func(i, j int) bool { return d[i].ID < d[j].ID })
-	}
-	return nil
 }
 
 // overrides takes out of `used` the GitHub repositories that need no push:

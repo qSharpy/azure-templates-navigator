@@ -6,6 +6,7 @@ package com.bogdanbujor.azuretemplates.ui
 // atn/azureProgress notifications; the Pipelines tab shows the results.
 
 import com.bogdanbujor.azuretemplates.AtnService
+import com.bogdanbujor.azuretemplates.arr
 import com.bogdanbujor.azuretemplates.int
 import com.bogdanbujor.azuretemplates.list
 import com.bogdanbujor.azuretemplates.obj
@@ -15,11 +16,13 @@ import com.google.gson.JsonObject
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffManager
 import com.intellij.diff.requests.SimpleDiffRequest
+import com.intellij.ide.BrowserUtil
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.progress.Task
@@ -28,6 +31,7 @@ import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
+import java.awt.datatransfer.StringSelection
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -38,17 +42,12 @@ object AzureCheck {
         val settings = AtnSettings.getInstance().state
         val service = AtnService.getInstance(project)
         if (!settings.azureEnabled) {
-            val on = MessageDialogBuilder.yesNo("Check your changes in Azure DevOps?",
-                "Azure DevOps compiles each pipeline your changes reach, at the base and with your changes, without running it.\n\n" +
-                    "Your changed YAML files are pushed to a refs/atn/preview/… ref of their repository first (no branch, no CI run), " +
-                    "and you confirm each check. Signs in with the Azure CLI.")
-                .yesText("Turn On").noText("Cancel").ask(project)
-            if (!on) return
+            // Clicking it is asking for it: nothing is sent before the dialog in confirm(), which says what will be.
             settings.azureEnabled = true
             // the setting is per IDE: tell the other open projects' servers too
             ProjectManager.getInstance().openProjects.filter { it != project && !it.isDisposed }.forEach { AtnService.getInstance(it).pushSettings() }
         }
-        ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Azure DevOps: working out what to check…", true) {
+        ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Azure DevOps: finding your pipelines…", true) {
             override fun run(indicator: ProgressIndicator) {
                 // the server handles messages in order, so it sees the setting before the plan request
                 service.pushSettings().get(30, TimeUnit.SECONDS)
@@ -58,18 +57,75 @@ object AzureCheck {
         })
     }
 
+    /** A plan or connection that failed, with the way to fix it. */
+    private fun problem(project: Project, failure: JsonObject) {
+        val error = failure.str("error")
+        val command = failure.str("command")
+        when (failure.str("need")) {
+            "organization" -> {
+                val names = failure.list("candidates").filter { it.get("pipelines").arr().size() > 0 }.map { it.str("organization") }
+                connect(project, failure.str("repo"), "$error.", names, check = true)
+            }
+            "cli" -> if (MessageDialogBuilder.yesNo(TITLE, "Checking in Azure DevOps signs you in with the Azure CLI (az), which isn't installed, or isn't on the PATH.\n\n" +
+                    "Install it, run `$command` in a terminal, restart the IDE, then check again.")
+                    .yesText("Install Azure CLI").noText("Close").ask(project)) BrowserUtil.browse("https://learn.microsoft.com/cli/azure/install-azure-cli")
+            "signIn" -> if (MessageDialogBuilder.yesNo(TITLE, "$error\n\nRun this in a terminal to sign in, then check again:\n\n$command")
+                    .yesText("Copy Command").noText("Close").ask(project)) CopyPasteManager.getInstance().setContents(StringSelection(command))
+            else -> Messages.showErrorDialog(project, "Can't check in Azure DevOps: $error", TITLE)
+        }
+    }
+
+    /**
+     * Asks for a link to one of the pipelines of GitHub repository [repo] ("" = the project's), so
+     * the server knows which organization runs them. It usually finds out on its own: this is for
+     * when it can't ([reason]), or to change it. [organizations] are the ones to pick from, if any.
+     * An empty answer searches again. With [check], goes on with the check once connected.
+     */
+    fun connect(project: Project, repo: String = "", reason: String = "", organizations: List<String> = emptyList(), check: Boolean = false, typed: String = "") {
+        val help = "Open the pipeline in Azure DevOps (https://dev.azure.com), copy the address from your browser and paste it here."
+        val text = when {
+            reason.isEmpty() -> "$help\n\nOnly needed for code on GitHub. Leave it empty to look in every organization you belong to."
+            organizations.isEmpty() -> "$reason\n\n$help"
+            else -> "$reason\n\nPick the organization, or paste a link to the pipeline."
+        }
+        val title = "Connect to Azure DevOps"
+        val link = (if (organizations.isEmpty()) Messages.showInputDialog(project, text, title, null, typed, null)
+            else Messages.showEditableChooseDialog(text, title, null, organizations.toTypedArray(), typed.ifEmpty { organizations.first() }, null)) ?: return
+        ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Azure DevOps: connecting…", false) {
+            override fun run(indicator: ProgressIndicator) {
+                val res = AtnService.getInstance(project).azureConnect(repo, link.trim()).get(3, TimeUnit.MINUTES).obj()
+                ApplicationManager.getApplication().invokeLater {
+                    if (project.isDisposed || res == null) return@invokeLater
+                    val error = res.str("error")
+                    when {
+                        res.str("need").isNotEmpty() -> problem(project, res)
+                        error.isNotEmpty() -> connect(project, repo, "⚠ ${error.replaceFirstChar { it.uppercase() }}.", organizations, check, link)
+                        check || link.isBlank() -> AzureCheck.run(project)
+                        else -> {
+                            val names = res.get("pipelines").arr().map { it.asString }
+                            notify(project, "${res.str("repo")} is connected to ${res.str("organization")}/${res.str("project")} " +
+                                "(${names.take(3).joinToString(", ")}${if (names.size > 3) "…" else ""}).", NotificationType.INFORMATION)
+                        }
+                    }
+                }
+            }
+        })
+    }
+
     private fun confirm(project: Project, plan: JsonObject?) {
         if (plan == null) return
-        val error = plan.str("error")
-        if (error.isNotEmpty()) {
-            Messages.showErrorDialog(project, "Can't check in Azure DevOps: $error", TITLE)
+        if (plan.str("error").isNotEmpty()) {
+            problem(project, plan)
             return
         }
         val pipelines = plan.list("pipelines")
         val skipped = pipelines.filter { it.str("skip").isNotEmpty() }.map { "${it.str("relativePath")}: ${it.str("skip")}" }
         val checkable = plan.int("checkable")
         if (checkable == 0) {
-            Messages.showInfoMessage(project, "Nothing to check in Azure DevOps." + if (skipped.isEmpty()) "" else "\n\n" + skipped.joinToString("\n"), TITLE)
+            val text = "Nothing to check in Azure DevOps." + if (skipped.isEmpty()) "" else "\n\n" + skipped.joinToString("\n")
+            val repo = plan.str("connectRepo")
+            if (repo.isEmpty()) Messages.showInfoMessage(project, text, TITLE)
+            else if (MessageDialogBuilder.yesNo(TITLE, text).yesText("Connect to Azure DevOps…").noText("Close").ask(project)) connect(project, repo, check = true)
             return
         }
         val props = PropertiesComponent.getInstance(project)
@@ -79,6 +135,8 @@ object AzureCheck {
         val consentKey = "azureTemplatesNavigator.azureConsent.${plan.str("organization")}" + if (github) ".github" else ""
         if (!props.getBoolean(consentKey, false)) {
             val text = buildString {
+                appendLine("Azure DevOps compiles each pipeline before and after your changes, and shows what differs. Nothing runs.")
+                appendLine()
                 appendLine(plan.str("summary"))
                 for (s in plan.list("snapshots")) {
                     appendLine()
@@ -117,8 +175,8 @@ object AzureCheck {
 
     private fun start(project: Project, planId: String) {
         val service = AtnService.getInstance(project)
-        // the results are shown under each pipeline in Only My Changes
-        PropertiesComponent.getInstance(project).setValue(MY_CHANGES_KEY, true, false)
+        // the results are shown there, under My changes
+        showTab(project, PipelinesPanel::class.java)
         service.fireChanged()
         ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Azure DevOps", true) {
             override fun run(indicator: ProgressIndicator) {

@@ -51,8 +51,7 @@ skipped, as Azure skips it. When the condition depends on something only known w
 a variable), what the branch would break is a warning that names the branch, not an error.
 
 Click the verdict to list the problems, each at the line in the pipeline that leads to it. *Check Pipeline Before Running* in
-the editor's right-click menu does the same. The **Pipelines** view (VS Code) or tab (IntelliJ) lists every pipeline in the
-workspace, failing first.
+the editor's right-click menu does the same. The [Pipelines view](#the-pipelines-view) lists every pipeline in the workspace.
 
 | VS Code | IntelliJ |
 |---|---|
@@ -60,17 +59,34 @@ workspace, failing first.
 | ![Clicking the verdict lists the problems](images/vscode/checkPipeline.png) | ![The Pipelines tab](images/intellij/pipelinesTab.png) |
 | ![The Pipelines view](images/vscode/pipelinesView.png) | |
 
+## The Pipelines view
+
+The **Pipelines** view (VS Code) or tab (IntelliJ) answers two questions, one under the other:
+
+| Section | Question | What it lists |
+|---|---|---|
+| **My changes** | Did I break something? | Only the pipelines your work reaches, with the problems it added or fixed. *Check in Azure DevOps* comes first: click it to see if Azure accepts your changes |
+| **All pipelines** | What is broken, whoever did it? | Every pipeline in the workspace, failing first, with all its problems. The ones your changes added say *new* |
+
+Click a pipeline or a problem to open it (double-click in IntelliJ, where links take one click). In VS Code, the number on the
+view's icon counts the errors *your changes* added.
+
+**First time with Azure DevOps?** Click *Check in Azure DevOps*. You need the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
+and to be signed in (`az login`); it tells you if one is missing. There is no configuration to write: your pipelines are found on
+their own, also when the code is on GitHub. If they can't be, it asks you to
+[paste a link to the pipeline](#code-on-github-pipelines-in-azure-devops).
+
 ## What did my changes break?
 
 In a big repository, the Pipelines view may say that 8 of 12 pipelines will fail, and that was already true before you started.
 After you change a template, you need to know whether *your* change added anything. **My changes** answers that. It compares the
 workspace with the commit your work started from, including commits you have already pushed, uncommitted edits and unsaved
-editors. Under the row that says where your work started, it lists:
+editors. The first section of the Pipelines view sums it up next to its name and lists:
 
-- the files you changed, with the problems each one added or fixed and how many pipelines use it;
-- the big picture: what your changes added and fixed, and how many pipelines fail in total. Click it to go back to every pipeline;
 - each pipeline your changes reach, with its new problems, the problems it no longer has (*fixed*) and the count already there
-  before you started.
+  before you started;
+- the files you changed, with the problems each one added or fixed and how many pipelines use it;
+- what your work is compared with.
 
 A problem counts as new only if it wasn't there before. Moving lines around doesn't make an old problem new, and a problem in a
 template that three pipelines use counts once in the totals. A file you rename shows its problems as fixed under the old name and
@@ -80,12 +96,11 @@ new under the new one.
 
 ![My changes in IntelliJ: the same rename in the Pipelines tab](images/intellij/myChanges.png)
 
-**Switch between the two views** with the button in the Pipelines view title (VS Code) or *Only My Changes* in the Pipelines
-tab's toolbar (IntelliJ). The **Diagnostics** view (tab) has the same buttons and follows the same switch: in My changes it lists
-only the problems your changes added, and says how many that were already there it hides. In the full list, problems your changes added say *new*, and so does the verdict above the pipeline:
-*✗ Will fail when queued: 41 errors · +2 new since feature/story*.
+In the *All pipelines* section, problems your changes added say *new*, and so does the verdict above the pipeline:
+*✗ Will fail when queued: 41 errors · +2 new since feature/story*. The **Diagnostics** view (tab) has a button in its title
+(*Only My Changes* in IntelliJ's toolbar) that hides the problems that were already there.
 
-**Where your work started** is shown on the first row. Git doesn't record which branch a branch came from, so it is a guess:
+**Where your work started** is shown on the *Compared with* row. Git doesn't record which branch a branch came from, so it is a guess:
 
 1. on `main` (or the default branch): your unpushed commits and uncommitted changes, compared with `origin/main`;
 2. on a branch you created from another one (`git switch -c mywork` while on `feature/story`): where your branch splits from
@@ -93,7 +108,7 @@ only the problems your changes added, and says how many that were already there 
 3. on a branch you checked out from the remote, or when there's no record of where it came from: where it splits from the
    default branch.
 
-To compare with something else, click that row (or *Compare My Changes With…* in the view title or toolbar). The options are
+To compare with something else, click that row (or run *Compare My Changes With…*). The options are
 *Automatic*, *Uncommitted changes only*, a recent branch, or any branch, tag or commit you type in. The choice is remembered for the branch
 (in `git config branch.<name>.atnBase`), so the CLI and the other IDE use it too.
 
@@ -119,15 +134,11 @@ twice: at the commit your work started from, and with your changes. It then show
 - **Expanded YAML changed (+12 −3)**: the whole pipeline as Azure expanded it, at the base and with your changes, in a diff
   editor. This shows what a template change really does to each pipeline that uses it.
 
-It is off by default, and asks before each check.
+Nothing is sent to a repository or compiled until you confirm.
 
-**Turn it on** with `azure-templates-navigator.azure.enabled` (VS Code) or *Offer to check my changes in Azure DevOps*
-(IntelliJ settings), or run *Azure Templates: Check in Azure DevOps* from the Command Palette (VS Code) or
-*Check in Azure DevOps* in the Pipelines tab's toolbar (IntelliJ): both offer to turn it on.
-
-**Start a check** in My changes (see [What did my changes break?](#what-did-my-changes-break)): the cloud button in the
-Pipelines view title or the *Check in Azure DevOps* row (VS Code, shown once it is on), or the toolbar action or that row
-(IntelliJ). The results stay under each pipeline until the next check, and say *out of date* once you edit something they
+**Start a check** with *Check in Azure DevOps*: the first row under *My changes* in the Pipelines view, or the button in the
+view's title (VS Code) or toolbar (IntelliJ). The first click also turns on `azure-templates-navigator.azure.enabled` (VS Code)
+or *Check my changes in Azure DevOps* (IntelliJ settings). The results stay under each pipeline until the next check, and say *out of date* once you edit something they
 depend on. The verdict above each pipeline ends with the Azure result too.
 
 **What it sends.** Azure only compiles what is on its server, so your changed YAML files (including unsaved editors) are first
@@ -136,7 +147,7 @@ doesn't show in the branch list, start CI runs or open pull requests, and it is 
 organization, your account, each file and ref it pushes, and each pipeline it checks. *Always for this workspace* (VS Code) or
 *Don't ask again* (IntelliJ) skips it next time. No run is queued.
 
-**Signing in.** It uses the Azure CLI: run `az login` once (add `--allow-no-subscriptions` if your account has no Azure
+**Signing in.** It uses the Azure CLI: run `az login` once, or click *Sign In* when it asks (VS Code) (add `--allow-no-subscriptions` if your account has no Azure
 subscription). It finds your organization's tenant on its own and asks `az` for a token for that tenant, so you don't need a
 personal access token. The token is kept in memory only. A token in `ATN_AZURE_TOKEN` is used instead when it is set (and
 `SYSTEM_ACCESSTOKEN` in a pipeline, which hasn't been tried yet: the build service needs *Contribute* on the repository to push
@@ -147,12 +158,41 @@ from a GitHub repository (through a GitHub service connection). A pipeline with 
 neither on `dev.azure.com` nor on `github.com`, is listed as *not checked*, with the reason. Runtime parameters with no default
 get the first allowed value, or one of their type.
 
-**Pipelines whose YAML lives on GitHub.** The usual setup when the code has moved to GitHub but CI/CD still runs in Azure
-DevOps: the pipelines, their templates and any shared templates repository (`type: github` with an `endpoint:`) are on GitHub,
-and only the pipeline definitions are in Azure DevOps. All of it can be checked. A GitHub remote doesn't say which Azure DevOps organization runs its pipelines, so set
-`repositories.azureDevOpsOrganization` (in the settings, or in a committed `.azure-templates-navigator.json` to share it with
-your team). Without `repositories.azureDevOpsProject`, every project of the organization is searched for pipelines that read the
-repository (up to 100 projects). Then:
+### Code on GitHub, pipelines in Azure DevOps
+
+The usual setup when the code has moved to GitHub but CI/CD still runs in Azure DevOps: the pipelines, their templates and any
+shared templates repository (`type: github` with an `endpoint:`) are on GitHub, and only the pipeline definitions are in Azure
+DevOps. All of it can be checked, with nothing to configure.
+
+**How your pipelines are found.** A GitHub remote doesn't say which Azure DevOps organization runs its pipelines, so atn looks in
+every organization you belong to, for pipelines that read this repository. The first time can take a while in a big
+organization. The answer is remembered on your machine (`azure-connections.json` in the repository cache folder), for both IDEs
+and the CLI.
+
+**When they can't be found**, or more than one organization has some, you are asked where they run. Open the pipeline in Azure
+DevOps, copy the address from your browser (`https://dev.azure.com/my-org/my-project/_build?definitionId=12`; a run's address
+works too) and paste it. It is checked right away and remembered. *Connect to Azure DevOps…* changes it later: the plug icon on
+the *Check in Azure DevOps* row or the view's `…` menu (VS Code), the toolbar (IntelliJ), or the Command Palette. Usual reasons
+for not finding a pipeline:
+- you can't see it in Azure DevOps with the account `az` is signed in with;
+- it reads another repository, for example the original when yours is a fork;
+- no Azure DevOps pipeline uses that YAML file.
+
+**For a whole team or CI**, where searching isn't practical, name the organization once in `.azure-templates-navigator.json` at
+the root of the repository and commit it. The project is optional and makes it faster:
+
+```json
+{
+  "repositories": {
+    "azureDevOpsOrganization": "my-org",
+    "azureDevOpsProject": "my-project"
+  }
+}
+```
+
+The same two values are also IDE settings. A link you pasted wins over both.
+
+**What is sent:**
 - when only pipeline files changed in that repository, nothing is pushed: each changed file goes in the preview request, and
   Azure reads the rest of the repository at the base commit (which must be on GitHub);
 - otherwise (a template changed, in the same repository or in a shared templates repository open in the workspace) the snapshot

@@ -220,11 +220,17 @@ async function run() {
   assert.ok(verdict[0].command.title.startsWith('✗ Will fail when queued'), 'verdict lens');
   assert.strictEqual(verdict[0].command.command, 'azure-templates-navigator.showPipelineProblems');
 
-  // 10. Pipelines view: every root pipeline with its verdict, failing first, problems underneath
+  // 10. Pipelines view: My changes, then every root pipeline with its verdict,
+  //     failing first, problems underneath
+  const pipelineSections = async () => {
+    const [mine, all] = (await api.pipelines.getChildren()) || [];
+    return mine && all ? { mine, all } : null;
+  };
   const plRows = await waitFor(async () => {
-    const r = await api.pipelines.getChildren();
-    return r && r.length && r[0].report ? r : null;
+    const r = await pipelineSections();
+    return r && r.all.children.length && r.all.children[0].report ? r.all.children : null;
   });
+  assert.strictEqual(api.pipelines.getTreeItem((await pipelineSections()).mine).label, 'My changes');
   console.log('pipelines:', plRows.map(r => `${r.report.relativePath}=${r.report.verdict}`).join(', '));
   const rank = { fail: 0, warn: 1, ok: 2 };
   for (let i = 1; i < plRows.length; i++) {
@@ -247,30 +253,31 @@ async function run() {
   const picked = bases.find(b => b.picked);
   if (bases.length) await api.request('atn/setChangesBase', { ref: 'HEAD' });
   try {
-    await vscode.commands.executeCommand('azure-templates-navigator.showMyChanges');
-    const head = await waitFor(async () => {
-      const r = await api.pipelines.getChildren();
-      return r && r.length && (r[0].base || r[0].message) ? r : null;
-    });
-    if (head[0].message) {
-      console.log('my changes unavailable:', head[0].message); // e.g. a source tarball without .git
+    await vscode.commands.executeCommand('azure-templates-navigator.showMyChanges'); // the Diagnostics view
+    const changes = await waitFor(() => api.request('atn/changes', {}));
+    if (!changes.available) {
+      console.log('my changes unavailable:', changes.reason); // e.g. a source tarball without .git
+      assert.strictEqual((await pipelineSections()).mine.description, changes.reason);
     } else {
-      assert.ok(head[0].label.startsWith('Since '), 'base row first');
-      assert.strictEqual(api.pipelines.getTreeItem(head[0]).command.command, 'azure-templates-navigator.chooseChangesBase');
-      const big = head.find(r => r.summary);
-      assert.ok(big && / of \d+ fail in total$/.test(big.description), 'big picture row');
+      const base = (await pipelineSections()).mine.children.find(x => x.base);
+      assert.strictEqual(base.label, 'Uncommitted changes only', 'base row');
+      assert.strictEqual(api.pipelines.getTreeItem(base).command.command, 'azure-templates-navigator.chooseChangesBase');
       const editor = await vscode.window.showTextDocument(doc);
       const at = doc.getText().split('\n').findIndex(l => /^\s+parameters:\s*$/.test(l));
       const indent = doc.lineAt(at).text.match(/^\s*/)[0] + '  ';
       await editor.edit(e => e.insert(new vscode.Position(at + 1, 0), `${indent}atnE2eNotAParameter: x\n`));
       const row = await waitFor(async () => {
-        const r = await api.pipelines.getChildren();
-        return (r || []).find(x => x.change && x.change.relativePath === 'azure-pipelines.yml'
+        const r = await pipelineSections();
+        return ((r && r.mine.children) || []).find(x => x.change && x.change.relativePath === 'azure-pipelines.yml'
           && x.change.new.some(p => p.message.includes('atnE2eNotAParameter'))) || null;
       });
       console.log('my changes:', row.change.title);
-      const rows = await api.pipelines.getChildren();
-      assert.ok(rows[1].section && rows[1].label.startsWith('Files changed'), 'the files you changed come right under the base');
+      const { mine } = await pipelineSections();
+      assert.ok(/^\d+ new problem/.test(mine.description), `what your changes did: ${mine.description}`);
+      assert.ok(mine.children.some(x => x.section && x.label.startsWith('Files changed')), 'the files you changed');
+      // Check in Azure DevOps comes first, also while it is turned off
+      const check = api.pipelines.getTreeItem(mine.children[0]);
+      assert.strictEqual(check.command.command, 'azure-templates-navigator.checkInAzure');
       assert.ok(/^\+\d+ new/.test(row.change.title), 'new problems first in the title');
       const newSection = (await api.pipelines.getChildren(row)).find(c => c.section);
       assert.ok(newSection.label.startsWith('New ('), 'new problems listed under the pipeline');
@@ -287,8 +294,7 @@ async function run() {
     if (bases.length) await api.request('atn/setChangesBase', { ref: picked ? picked.ref : '' });
   }
 
-  // 12. Check in Azure DevOps: off by default. Turned on, My changes offers
-  //     it, and the plan says why the samples can't be checked (they aren't
+  // 12. Check in Azure DevOps: off by default. Turned on, the plan says why the samples can't be checked (they aren't
   //     on Azure Repos, so nothing reaches the network).
   {
     const off = await api.request('atn/azurePlan', {});
@@ -300,17 +306,8 @@ async function run() {
       return p && !p.disabled ? p : null;
     });
     assert.ok(plan.error, `no plan for the samples: ${JSON.stringify(plan)}`);
-    const changes = await api.request('atn/changes', {});
-    if (changes && changes.available) {
-      await vscode.commands.executeCommand('azure-templates-navigator.showMyChanges');
-      const rows = await waitFor(async () => {
-        const r = await api.pipelines.getChildren();
-        return r && r.some(x => x.azureSummary) ? r : null;
-      });
-      const item = api.pipelines.getTreeItem(rows.find(x => x.azureSummary));
-      assert.strictEqual(item.command.command, 'azure-templates-navigator.checkInAzure');
-      await vscode.commands.executeCommand('azure-templates-navigator.showAllPipelines');
-    }
+    const bad = await api.request('atn/azureConnect', { repo: 'contoso/shop', link: 'https://example.com' });
+    assert.ok(/isn't an Azure DevOps address/.test(bad.error), JSON.stringify(bad));
     await config.update('azure.enabled', undefined, vscode.ConfigurationTarget.Global);
   }
 

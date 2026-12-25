@@ -262,10 +262,8 @@ const SHOTS = {
   myChanges: async () => {
     const rel = 'templates/run-tests.yml';
     const original = fs.readFileSync(path.join(samples, rel), 'utf8');
-    const mode = '"azureTemplatesNavigator.pipelines.onlyMyChanges"';
     try {
       await ide(`
-        com.intellij.ide.util.PropertiesComponent.getInstance(P).setValue(${mode}, true, false);
         var e = openAt(${JSON.stringify(rel)}, "- name: testProject");
         var doc = e.getDocument();
         var at = String(doc.getText()).indexOf("- name: testProject") + "- name: testProject".length;
@@ -280,7 +278,6 @@ const SHOTS = {
         var e = open(${JSON.stringify(rel)}, 0, 0);
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(P, new java.lang.Runnable({ run: function () { e.getDocument().setText(${JSON.stringify(original)}); } }));
         com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().saveDocument(e.getDocument());
-        com.intellij.ide.util.PropertiesComponent.getInstance(P).setValue(${mode}, false, false);
       `);
     }
   },
