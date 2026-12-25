@@ -74,7 +74,6 @@ func newGHWorkspace(t *testing.T, org, project string) *ghWorkspace {
 	s.Repositories.CacheDir = filepath.Join(t.TempDir(), "cache")
 	s.Repositories.AzureDevOpsOrganization = org
 	s.Repositories.AzureDevOpsProject = project
-	s.Azure.Enabled = true
 	w.e = New([]string{w.repo}, s)
 	w.e.BaselineDir = t.TempDir()
 	w.e.SetAzureTokens(azure.Static("tok"))
@@ -317,7 +316,6 @@ stages:
 	s := DefaultSettings()
 	s.Repositories.AutoFetch = false
 	s.Repositories.CacheDir = filepath.Join(t.TempDir(), "cache")
-	s.Azure.Enabled = true
 	e := New([]string{app, tpl}, s)
 	e.BaselineDir = t.TempDir()
 	e.SetAzureTokens(azure.Static("tok"))
@@ -419,7 +417,6 @@ stages:
 	s.Repositories.CacheDir = filepath.Join(t.TempDir(), "cache")
 	s.Repositories.AzureDevOpsOrganization = "fabrikam"
 	s.Repositories.AzureDevOpsProject = "Payments"
-	s.Azure.Enabled = true
 	e := New([]string{app, tpl}, s)
 	e.BaselineDir = t.TempDir()
 	e.SetAzureTokens(azure.Static("tok"))

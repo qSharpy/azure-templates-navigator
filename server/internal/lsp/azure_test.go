@@ -46,7 +46,7 @@ func TestAzureRequests(t *testing.T) {
 	cl.call("initialize", map[string]interface{}{
 		"rootUri": pathToURI(root),
 		"initializationOptions": map[string]interface{}{
-			"settings": map[string]interface{}{"repositories": map[string]interface{}{"autoFetch": false}, "azure": map[string]interface{}{"enabled": true}},
+			"settings": map[string]interface{}{"repositories": map[string]interface{}{"autoFetch": false}},
 		},
 	}, nil)
 	_ = cl.c.notify("initialized", map[string]interface{}{})

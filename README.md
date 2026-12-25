@@ -51,7 +51,7 @@ See who calls a template before you change it. Start from one file, go deeper, o
 
 ![Completing a template path also adds its required parameters](docs/images/readme/complete.gif)
 
-Pick a template path and its required parameters are filled in, ready to edit. Parameter names and allowed values complete too.
+Pick a template path and its required parameters are filled in, ready to edit. Parameter names and allowed values complete too, and so do `${{ parameters.x }}`, `$(variables)` and `dependsOn`.
 
 ### Explains a template where you use it
 

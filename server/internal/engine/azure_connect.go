@@ -415,6 +415,9 @@ type AzureConnection struct {
 // searches again.
 func (e *Engine) AzureConnect(ctx context.Context, repo, link string) (AzureConnection, error) {
 	out := AzureConnection{Repo: repo, Pipelines: []string{}}
+	if e.isRestricted() {
+		return out, errRestricted
+	}
 	if out.Repo == "" {
 		for _, root := range e.Roots() {
 			rm, ok := repos.ParseRemote(repos.OriginURL(e.repoRoot(root)))

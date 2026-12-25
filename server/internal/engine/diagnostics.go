@@ -126,6 +126,12 @@ func (e *Engine) diagnose(path string) []Diagnostic {
 	if e.diagCache != nil {
 		e.diagCache[path] = d
 	}
+	if x := e.expanded; x != nil && x.root.path == path {
+		e.expanded = nil
+		if e.linked && e.diagCache != nil {
+			e.storeReport(e.buildReport(x)) // while the expansion is at hand
+		}
+	}
 	return d
 }
 

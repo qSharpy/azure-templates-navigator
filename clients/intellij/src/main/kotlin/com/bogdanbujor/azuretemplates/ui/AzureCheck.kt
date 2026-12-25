@@ -10,7 +10,6 @@ import com.bogdanbujor.azuretemplates.arr
 import com.bogdanbujor.azuretemplates.int
 import com.bogdanbujor.azuretemplates.list
 import com.bogdanbujor.azuretemplates.obj
-import com.bogdanbujor.azuretemplates.settings.AtnSettings
 import com.bogdanbujor.azuretemplates.str
 import com.google.gson.JsonObject
 import com.intellij.diff.DiffContentFactory
@@ -27,7 +26,6 @@ import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
@@ -39,18 +37,10 @@ object AzureCheck {
     private const val TITLE = "Check in Azure DevOps"
 
     fun run(project: Project) {
-        val settings = AtnSettings.getInstance().state
+        // Nothing is sent before the dialog in confirm(), which says what will be.
         val service = AtnService.getInstance(project)
-        if (!settings.azureEnabled) {
-            // Clicking it is asking for it: nothing is sent before the dialog in confirm(), which says what will be.
-            settings.azureEnabled = true
-            // the setting is per IDE: tell the other open projects' servers too
-            ProjectManager.getInstance().openProjects.filter { it != project && !it.isDisposed }.forEach { AtnService.getInstance(it).pushSettings() }
-        }
         ProgressManager.getInstance().run(object : Task.Backgroundable(project, "Azure DevOps: finding your pipelines…", true) {
             override fun run(indicator: ProgressIndicator) {
-                // the server handles messages in order, so it sees the setting before the plan request
-                service.pushSettings().get(30, TimeUnit.SECONDS)
                 val plan = service.azurePlan().get(3, TimeUnit.MINUTES).obj()
                 ApplicationManager.getApplication().invokeLater { if (!project.isDisposed) confirm(project, plan) }
             }

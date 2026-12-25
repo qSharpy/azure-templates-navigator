@@ -546,6 +546,7 @@ func (e *Engine) at(x *expansion, f *fileInfo, line, col, end int, sev int, code
 // checkPipeline runs the pipeline-level checks on a root pipeline.
 func (e *Engine) checkPipeline(root *fileInfo) []Diagnostic {
 	x := e.expand(root)
+	e.expanded = x
 	var out []Diagnostic
 	out = append(out, e.checkAliases(x)...)
 	out = append(out, e.checkCycles(x)...)
@@ -910,10 +911,53 @@ func (e *Engine) PipelineOverview() (reports []PipelineReport, ok bool) {
 	return reports, true
 }
 
+// pipelineReport returns a root pipeline's verdict, from the last one while
+// no file it covers changed. The caller may modify it. Caller holds e.mu.
 func (e *Engine) pipelineReport(path string) PipelineReport {
-	f := e.file(path)
-	x := e.expand(f)
-	rep := PipelineReport{Path: path, RelativePath: e.relPath(path), Templates: len(x.files) - 1, Dynamic: x.dynamic, Problems: []Problem{}}
+	rep := e.reports[path]
+	if rep == nil || !e.linked {
+		e.diagnose(path) // builds the report when it computes anything
+		if rep = e.reports[path]; rep == nil {
+			rep = e.buildReport(e.expand(e.file(path)))
+			if e.linked {
+				e.storeReport(rep)
+			}
+		}
+	}
+	out := *rep
+	out.Problems = append([]Problem{}, rep.Problems...)
+	out.Files = append([]string(nil), rep.Files...)
+	return out
+}
+
+func (e *Engine) storeReport(rep *PipelineReport) {
+	e.dropReport(rep.Path)
+	e.reports[rep.Path] = rep
+	for _, f := range rep.Files {
+		if e.reportUse[f] == nil {
+			e.reportUse[f] = map[string]bool{}
+		}
+		e.reportUse[f][rep.Path] = true
+	}
+}
+
+func (e *Engine) dropReport(root string) {
+	rep := e.reports[root]
+	if rep == nil {
+		return
+	}
+	delete(e.reports, root)
+	for _, f := range rep.Files {
+		delete(e.reportUse[f], root)
+		if len(e.reportUse[f]) == 0 {
+			delete(e.reportUse, f)
+		}
+	}
+}
+
+func (e *Engine) buildReport(x *expansion) *PipelineReport {
+	path := x.root.path
+	rep := &PipelineReport{Path: path, RelativePath: e.relPath(path), Templates: len(x.files) - 1, Dynamic: x.dynamic, Problems: []Problem{}}
 	for _, tf := range x.files {
 		rep.Files = append(rep.Files, tf.path)
 		for _, d := range e.diagnose(tf.path) {

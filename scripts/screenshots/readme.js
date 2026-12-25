@@ -179,9 +179,8 @@ const SHOTS = {
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^#.*\n/gm, '').replace('dotnetVersion:', 'dotnetVersoin:'));
     commit();
   }, async run(s) {
-    await s.command('Azure Templates: Show Everything');
     await s.command('Azure Templates Navigator: Focus on Pipelines View');
-    for (const view of ['Dependencies', 'Template Graph', 'Diagnostics', 'Repositories', 'Stats', 'Help and Feedback']) {
+    for (const view of ['Dependencies', 'Template Graph', 'Repositories', 'Stats', 'Help and Feedback']) {
       const header = s.page.locator('.pane-header.expanded', { hasText: view }).first();
       if (await header.count()) { await header.click({ position: { x: 60, y: 10 } }); await s.wait(300); }
     }

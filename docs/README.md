@@ -15,10 +15,11 @@ The screenshots use the repository's [`samples/`](../samples) folder. Open it to
 - [Who uses this template?](#who-uses-this-template) — Find Usages and **Call Hierarchy**
 - [Outline of a pipeline](#outline-of-a-pipeline)
 - [Template graph](#template-graph)
-- [Dependencies and Diagnostics](#dependencies-and-diagnostics)
+- [Dependencies](#dependencies)
 - [Templates from other repositories](#templates-from-other-repositories)
 - [Stats for template owners](#stats-for-template-owners)
 - [Search templates](#search-templates)
+- [Folders you don't trust yet](#folders-you-dont-trust-yet) — VS Code's Restricted Mode
 - [Tips, help and feedback](#tips-help-and-feedback)
 - [In a terminal or a pipeline](#in-a-terminal-or-a-pipeline)
 
@@ -59,6 +60,10 @@ the editor's right-click menu does the same. The [Pipelines view](#the-pipelines
 | ![Clicking the verdict lists the problems](images/vscode/checkPipeline.png) | ![The Pipelines tab](images/intellij/pipelinesTab.png) |
 | ![The Pipelines view](images/vscode/pipelinesView.png) | |
 
+**In the VS Code status bar** you see the same without opening anything: the errors or warnings your changes added, else how many
+pipelines will fail, else *Pipelines OK*. Click it for the Pipelines view. To hide it, right-click the status bar and untick
+*Azure Pipelines*.
+
 ## The Pipelines view
 
 The **Pipelines** view (VS Code) or tab (IntelliJ) answers two questions, one under the other:
@@ -97,8 +102,8 @@ new under the new one.
 ![My changes in IntelliJ: the same rename in the Pipelines tab](images/intellij/myChanges.png)
 
 In the *All pipelines* section, problems your changes added say *new*, and so does the verdict above the pipeline:
-*✗ Will fail when queued: 41 errors · +2 new since feature/story*. The **Diagnostics** view (tab) has a button in its title
-(*Only My Changes* in IntelliJ's toolbar) that hides the problems that were already there.
+*✗ Will fail when queued: 41 errors · +2 new since feature/story*. In IntelliJ, *Only My Changes* in the **Diagnostics** tab's
+toolbar hides the problems that were already there. In VS Code, see *Quiet the Problems panel* below.
 
 **Where your work started** is shown on the *Compared with* row. Git doesn't record which branch a branch came from, so it is a guess:
 
@@ -137,8 +142,7 @@ twice: at the commit your work started from, and with your changes. It then show
 Nothing is sent to a repository or compiled until you confirm.
 
 **Start a check** with *Check in Azure DevOps*: the first row under *My changes* in the Pipelines view, or the button in the
-view's title (VS Code) or toolbar (IntelliJ). The first click also turns on `azure-templates-navigator.azure.enabled` (VS Code)
-or *Check my changes in Azure DevOps* (IntelliJ settings). The results stay under each pipeline until the next check, and say *out of date* once you edit something they
+view's title (VS Code) or toolbar (IntelliJ). The results stay under each pipeline until the next check, and say *out of date* once you edit something they
 depend on. The verdict above each pipeline ends with the Azure result too.
 
 **What it sends.** Azure only compiles what is on its server, so your changed YAML files (including unsaved editors) are first
@@ -220,7 +224,7 @@ compiles each pipeline for a manual run, so `${{ if eq(variables['Build.Reason']
 - count changes in a templates repository that isn't open in the workspace;
 - run in Azure Pipelines with `SYSTEM_ACCESSTOKEN`: it should work, but hasn't been tried.
 
-Settings: `azure-templates-navigator.azure.enabled`, `azure.keepSnapshots` (keep the refs after the check, to look at them) and
+Settings: `azure-templates-navigator.azure.keepSnapshots` (keep the refs after the check, to look at them) and
 `azure.azPath` (VS Code), or *Check in Azure DevOps* in the settings (IntelliJ). In a terminal: [`atn validate`](reference.md#cli).
 
 ## A template's parameters
@@ -247,6 +251,14 @@ inserts a `parameters:` block with the template's required parameters. Press Tab
 Under `parameters:`, completion offers the template's parameter names, required first, and then their allowed values. To insert
 only the path, turn off `completion.requiredParameters`: in VS Code it's under *Settings → Azure Templates Navigator*, in IntelliJ
 under *Settings → Tools → Azure Templates Navigator*.
+
+It also completes names elsewhere:
+
+| Where | What it offers |
+|---|---|
+| `${{ parameters.` | The file's parameters, with their type. Parameters are also offered right after `${{` |
+| `$(`, `variables.` in `${{ }}` and `$[ ]` | Variables of the file, of the variable templates it includes and of the pipelines that use it, then the predefined ones people use most (`Build.SourceBranch`…) |
+| `dependsOn:` | The other stages (or jobs) in the same list |
 
 | VS Code | IntelliJ |
 |---|---|
@@ -329,15 +341,17 @@ IntelliJ it is the *Graph* tab of the Azure Templates tool window.
 |---|---|
 | ![The template graph in VS Code](images/vscode/templateGraph.png) | ![The Graph tab in IntelliJ](images/intellij/templateGraph.png) |
 
-## Dependencies and Diagnostics
+## Dependencies
 
 **Dependencies** shows what the current file calls (with each template's folder and parameter count) and what calls it.
-**Diagnostics** lists every problem in the workspace, by file.
+
+Every problem in the workspace, by file, is in VS Code's own Problems panel (<kbd>⇧⌘M</kbd> / <kbd>Ctrl+Shift+M</kbd>). IntelliJ's
+only covers open files, so there the **Diagnostics** tab lists them.
 
 | VS Code | IntelliJ |
 |---|---|
 | ![The Dependencies view in VS Code](images/vscode/dependencies.png) | ![The Dependencies tab in IntelliJ](images/intellij/dependencies.png) |
-| ![The Diagnostics view in VS Code](images/vscode/diagnostics.png) | ![The Diagnostics tab in IntelliJ](images/intellij/diagnostics.png) |
+|  | ![The Diagnostics tab in IntelliJ](images/intellij/diagnostics.png) |
 
 ## Templates from other repositories
 
@@ -381,6 +395,14 @@ Parameters…* (editor right-click menu) lists the parameters of the template at
 from the Command Palette. In IntelliJ, they are under *Tools → Azure Templates*.
 
 ![Search Templates in VS Code](images/vscode/searchTemplates.png)
+
+## Folders you don't trust yet
+
+When VS Code opens a folder in [Restricted Mode](https://code.visualstudio.com/docs/editor/workspace-trust), pipelines and
+templates are still checked, and hover, completion, navigation, the graph and the verdicts work. What runs `git` or uses the
+network waits until you trust the folder: *My changes*, downloading templates from other repositories (already downloaded ones
+are used), and *Check in Azure DevOps*. The folder's `.azure-templates-navigator.json` is ignored too. Everything turns on by
+itself once you trust it.
 
 ## Tips, help and feedback
 

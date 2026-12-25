@@ -109,7 +109,6 @@ func newAzWorkspace(t *testing.T) *azWorkspace {
 	s := DefaultSettings()
 	s.Repositories.AutoFetch = false
 	s.Repositories.CacheDir = filepath.Join(t.TempDir(), "cache")
-	s.Azure.Enabled = true
 	w.e = New([]string{w.consumer, w.templates}, s)
 	w.e.BaselineDir = t.TempDir()
 	w.e.SetAzureTokens(azure.Static("tok"))

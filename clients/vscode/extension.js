@@ -13,7 +13,7 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { LanguageClient, State } = require('vscode-languageclient/node');
-const { DependencyTreeProvider, DiagnosticsTreeProvider, PipelinesTreeProvider, RepositoriesTreeProvider, StatsTreeProvider, FeedbackTreeProvider } = require('./src/views');
+const { DependencyTreeProvider, PipelinesTreeProvider, RepositoriesTreeProvider, StatsTreeProvider, FeedbackTreeProvider } = require('./src/views');
 const { GraphViewProvider } = require('./src/graphView');
 const { issueUrl, CHANGELOG_URL, REVIEW_URL, DOCS_URL } = require('./src/issue');
 
@@ -53,7 +53,6 @@ function serverSettings() {
       dimExistingProblems: c.get('changes.dimExistingProblems'),
     },
     azure: {
-      enabled: c.get('azure.enabled'),
       keepSnapshots: c.get('azure.keepSnapshots'),
       azPath: c.get('azure.azPath'),
     },
@@ -88,7 +87,8 @@ async function startClient(context, onServerChange) {
     {
       documentSelector: [{ language: 'yaml' }, { pattern: '**/*.{yml,yaml}' }],
       outputChannel: output,
-      markdown: { isTrusted: true, supportHtml: true },
+      // hovers quote the workspace's YAML, so only our own links may run
+      markdown: { isTrusted: { enabledCommands: ['fetchRepository', 'openTemplate', 'searchParameters'].map(c => `${SECTION}.${c}`) }, supportHtml: true },
       middleware: {
         // Azure DevOps expansions shown in a diff (atn-azure:) are not
         // workspace files: the server never sees them.
@@ -105,10 +105,11 @@ async function startClient(context, onServerChange) {
           return hover;
         },
       },
-      initializationOptions: {
+      // a function: a restarted server gets what holds then
+      initializationOptions: () => ({
         settings: serverSettings(),
-        client: { commandLinks: true, commandPrefix: `${SECTION}.` },
-      },
+        client: { commandLinks: true, commandPrefix: `${SECTION}.`, restricted: !vscode.workspace.isTrusted },
+      }),
       synchronize: {
         fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.yml,*.yaml,.azure-templates-navigator.json}'),
       },
@@ -119,17 +120,50 @@ async function startClient(context, onServerChange) {
   await client.start();
 }
 
+/** False, with a way to trust the folder, in Restricted Mode. */
+async function trusted(what) {
+  if (vscode.workspace.isTrusted) return true;
+  const manage = 'Manage Trust';
+  const pick = await vscode.window.showInformationMessage(`${what} waits until you trust this folder.`, manage);
+  if (pick === manage) await vscode.commands.executeCommand('workbench.trust.manage');
+  return false;
+}
+
 /**
- * Once per version: after an update, offer What's New; when no version was
+ * The status bar's verdict: what your changes added, else how many pipelines
+ * will fail. Undefined where there are no pipelines.
+ */
+function statusOf({ reports, changes }) {
+  const all = reports || [];
+  if (!all.length) return undefined;
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const failing = all.filter(r => r.verdict === 'fail').length;
+  const warned = all.filter(r => r.verdict === 'warn').length;
+  const overall = failing ? `${failing} of ${count(all.length, 'pipeline')} will fail when queued`
+    : warned ? `${warned} of ${count(all.length, 'pipeline')} may fail` : `No problems found in ${count(all.length, 'pipeline')}`;
+  const c = changes && changes.available ? changes : { newErrors: 0, newWarnings: 0 };
+  const added = [c.newErrors && count(c.newErrors, 'new error'), c.newWarnings && count(c.newWarnings, 'new warning')].filter(Boolean).join(', ');
+  const text = c.newErrors ? `$(error) ${count(c.newErrors, 'new pipeline error')}`
+    : c.newWarnings ? `$(warning) ${count(c.newWarnings, 'new pipeline warning')}`
+      : failing ? `$(rocket) ${failing}/${all.length} pipelines will fail` : warned ? `$(rocket) ${warned}/${all.length} pipelines may fail` : '$(rocket) Pipelines OK';
+  return { text, tooltip: `${added ? `Your changes: ${added}\n` : changes && changes.available ? 'Your changes: no new problems\n' : ''}${overall}\n\nClick to open the Pipelines view` };
+}
+
+/**
+ * Once per version, the first time a workspace with pipelines or templates is
+ * open (any YAML activates the extension): after an update, offer What's New; when no version was
  * recorded yet (a new install, or an update from 2.6 or older), offer the
  * walkthrough. Never awaited: the promise only settles when the
  * notification is dismissed.
  * @param {vscode.ExtensionContext} context
+ * @param {(method: string) => Promise<any>} request
  */
-function announceVersion(context) {
+async function announceVersion(context, request) {
   const version = context.extension.packageJSON.version;
+  if (!version || context.globalState.get('lastVersion') === version) return;
+  const info = await request('atn/info');
   const seen = context.globalState.get('lastVersion');
-  if (!version || seen === version) return;
+  if (!info || !info.files || seen === version) return;
   context.globalState.update('lastVersion', version);
   if (context.extensionMode === vscode.ExtensionMode.Test) return;
   const actions = seen ? ["What's New", 'Get Started'] : ['Get Started'];
@@ -162,17 +196,7 @@ async function activate(context) {
   const execute = (command, args) => request('workspace/executeCommand', { command, arguments: args || [] });
 
   const tree = new DependencyTreeProvider(request);
-  // The Diagnostics view lists 'all' problems or only the ones your work
-  // added ('changes'), remembered per workspace.
-  const mode = context.workspaceState.get('pipelinesMode', 'all');
-  const diagnostics = new DiagnosticsTreeProvider(request, mode);
   const pipelines = new PipelinesTreeProvider(request);
-  const setProblemsMode = async mode => {
-    diagnostics.setMode(mode);
-    await context.workspaceState.update('pipelinesMode', mode);
-    await vscode.commands.executeCommand('setContext', `${SECTION}.problemsMode`, mode);
-  };
-  vscode.commands.executeCommand('setContext', `${SECTION}.problemsMode`, mode);
   const repositories = new RepositoriesTreeProvider(request);
   const stats = new StatsTreeProvider(request);
   const graph = new GraphViewProvider(context, request);
@@ -182,8 +206,9 @@ async function activate(context) {
     clearTimeout(pending);
     pending = setTimeout(() => {
       tree.refresh();
-      diagnostics.refresh();
       pipelines.refresh();
+      // a hidden view loads nothing, but the badge and the status bar show its summary
+      if (!pipelinesView.visible) pipelines.load();
       repositories.refresh();
       stats.refresh();
       graph.refresh();
@@ -191,17 +216,13 @@ async function activate(context) {
   };
 
   const treeView = vscode.window.createTreeView(`${SECTION}.templateTree`, { treeDataProvider: tree, showCollapseAll: true });
-  const diagView = vscode.window.createTreeView(`${SECTION}.diagnosticsPanel`, { treeDataProvider: diagnostics });
   const pipelinesView = vscode.window.createTreeView(`${SECTION}.pipelinesView`, { treeDataProvider: pipelines, showCollapseAll: true });
   const repoView = vscode.window.createTreeView(`${SECTION}.repositoriesView`, { treeDataProvider: repositories });
   const statsView = vscode.window.createTreeView(`${SECTION}.statsView`, { treeDataProvider: stats, showCollapseAll: true });
-  diagnostics.onCounts = ({ mode, label, errors, warnings }) => {
-    const n = errors + warnings;
-    diagView.description = mode !== 'changes' ? '' : label ? `since ${label} · ` + (n ? `${n} new` : 'no new problems') : 'my changes';
-    diagView.badge = n > 0
-      ? { value: n, tooltip: `${errors} ${mode === 'changes' ? 'new ' : ''}error(s), ${warnings} ${mode === 'changes' ? 'new ' : ''}warning(s)` }
-      : undefined;
-  };
+  const status = vscode.window.createStatusBarItem(`${SECTION}.status`, vscode.StatusBarAlignment.Left, 0);
+  status.name = 'Azure Pipelines';
+  status.command = `${SECTION}.pipelinesView.focus`;
+  context.subscriptions.push(status);
   // Next to the view title: "2 of 7 will fail". The badge counts the errors
   // your changes added, so it stays quiet about older ones.
   pipelines.onSummary = ({ reports, changes }) => {
@@ -211,10 +232,18 @@ async function activate(context) {
     pipelinesView.description = failing ? `${failing} of ${all.length} will fail` : warned ? `${warned} of ${all.length} may fail` : all.length ? `all ${all.length} OK` : '';
     const n = changes && changes.available ? changes.newErrors : 0;
     pipelinesView.badge = n ? { value: n, tooltip: `${n} new error${n === 1 ? '' : 's'} from your changes` } : undefined;
+    const s = statusOf({ reports, changes });
+    if (s) {
+      status.text = s.text;
+      status.tooltip = s.tooltip;
+      status.show();
+    } else {
+      status.hide();
+    }
   };
   tree.onTitle = title => { treeView.description = title; };
   context.subscriptions.push(vscode.window.registerTreeDataProvider(`${SECTION}.feedbackView`, new FeedbackTreeProvider()));
-  context.subscriptions.push(treeView, diagView, pipelinesView, repoView, statsView,
+  context.subscriptions.push(treeView, pipelinesView, repoView, statsView,
     vscode.window.registerWebviewViewProvider(`${SECTION}.graphView`, graph, { webviewOptions: { retainContextWhenHidden: true } }));
 
   const onEditor = editor => {
@@ -333,13 +362,11 @@ async function activate(context) {
         selection: new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character),
       });
     },
-    // Diagnostics view title: every problem, or only the ones you added.
-    showMyChanges: () => setProblemsMode('changes'),
-    showAllPipelines: () => setProblemsMode('all'),
     pipelinesHelp: () => vscode.env.openExternal(vscode.Uri.parse(`${DOCS_URL}#the-pipelines-view`)),
     // What "my changes" are compared with: automatic, uncommitted only, a
     // branch, or any ref typed in. Stored per branch (git config).
     chooseChangesBase: async () => {
+      if (!await trusted('Comparing your changes')) return;
       const choices = await request('atn/changeBases', {});
       if (!choices || !choices.length) {
         vscode.window.showInformationMessage('Changes are compared with a git commit: open a folder that is a git repository.');
@@ -372,16 +399,7 @@ async function activate(context) {
     // plan (reads only), the user confirms it, and the server runs exactly
     // that plan (atn/azureValidate refuses another one).
     checkInAzure: async () => {
-      const config = vscode.workspace.getConfiguration(SECTION);
-      if (!config.get('azure.enabled')) {
-        // Clicking it is asking for it: nothing is sent before the dialog
-        // below, which says what will be.
-        await config.update('azure.enabled', true, vscode.ConfigurationTarget.Global);
-        if (!vscode.workspace.getConfiguration(SECTION).get('azure.enabled')) {
-          await config.update('azure.enabled', true, vscode.ConfigurationTarget.Workspace); // the workspace turns it off
-        }
-        await new Promise(r => setTimeout(r, 300)); // let the server see the setting
-      }
+      if (!await trusted('Checking in Azure DevOps')) return;
       const plan = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Azure DevOps: finding your pipelines…' },
         () => request('atn/azurePlan', {}));
       if (!plan) return;
@@ -448,6 +466,7 @@ async function activate(context) {
     // {repo, reason, candidates}: from a check that couldn't tell. {check}:
     // go on with the check once connected.
     connectAzure: async (a = {}) => {
+      if (!await trusted('Connecting to Azure DevOps')) return;
       const paste = {
         label: '$(link) Paste a link to the pipeline', link: true,
         detail: 'Open the pipeline in Azure DevOps and copy the address from your browser',
@@ -553,12 +572,13 @@ async function activate(context) {
       const arg = nodeArg(a);
       const alias = arg.alias || (arg.repo && arg.repo.alias);
       const file = arg.file || arg.refFile || (arg.repo && arg.repo.declaredInPath);
-      if (!alias) return;
+      if (!alias || !await trusted('Downloading repositories')) return;
       await execute('atn.fetchRepository', [{ alias, file }]);
       vscode.window.setStatusBarMessage(`$(sync~spin) Fetching @${alias}…`, 4000);
       refreshViews();
     },
     fetchAllRepositories: async () => {
+      if (!await trusted('Downloading repositories')) return;
       const r = await execute('atn.fetchAllRepositories');
       vscode.window.setStatusBarMessage(`$(sync~spin) Updating ${r ? r.started : 0} repositories…`, 4000);
       refreshViews();
@@ -645,12 +665,18 @@ async function activate(context) {
     client.sendNotification('workspace/didChangeConfiguration', { settings: serverSettings() });
   }));
 
-  announceVersion(context);
-  await startClient(context, refreshViews);
+  context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
+    if (client) client.sendNotification('atn/trusted', {});
+  }));
+
+  await startClient(context, () => {
+    refreshViews();
+    announceVersion(context, request);
+  });
   onEditor(vscode.window.activeTextEditor);
   refreshViews();
   // For the E2E test.
-  return { request, graph, stats, pipelines, diagnostics, repositories };
+  return { request, graph, stats, pipelines, repositories, status };
 }
 
 async function deactivate() {

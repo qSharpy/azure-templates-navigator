@@ -4,7 +4,7 @@
     {
       "id": "pipelineVerdict",
       "title": "Will this pipeline run?",
-      "vscode": "Every pipeline shows a verdict above its first line, covering the pipeline and every template it reaches. Click it to list the problems. The **Pipelines** view lists every pipeline in the workspace, failing first.",
+      "vscode": "Every pipeline shows a verdict above its first line, covering the pipeline and every template it reaches. Click it to list the problems. The **Pipelines** view lists every pipeline in the workspace, failing first, and the status bar sums them up.",
       "intellij": "Every pipeline shows a verdict above its first line, covering the pipeline and every template it reaches. Click it to list the problems. The **Pipelines** tab of the Azure Templates tool window lists every pipeline in the project, failing first.",
       "example": "✗ Will fail when queued: 2 errors, 1 warning\ntrigger:\n  branches:\n    include: [main]",
       "exampleLanguage": "yaml",
@@ -44,8 +44,8 @@
     {
       "id": "completeRequired",
       "title": "Complete a template call in one go",
-      "vscode": "Completing a template path also inserts a `parameters:` block with the template's required parameters. Press Tab to move between the values.",
-      "intellij": "Completing a template path also inserts a `parameters:` block with the template's required parameters. Press Tab to move between the values. Turn it off in *Settings | Tools | Azure Templates Navigator*.",
+      "vscode": "Completing a template path also inserts a `parameters:` block with the template's required parameters. Press Tab to move between the values. Names complete too inside `${{ parameters. }}`, `$( )` and `dependsOn:`.",
+      "intellij": "Completing a template path also inserts a `parameters:` block with the template's required parameters. Press Tab to move between the values. Names complete too inside `${{ parameters. }}`, `$( )` and `dependsOn:`. Turn it off in *Settings | Tools | Azure Templates Navigator*.",
       "example": "- template: deploy.yml\n  parameters:\n    environment: |\n    serviceConnection: ",
       "exampleLanguage": "yaml",
       "vscodeButton": "Completion Settings",

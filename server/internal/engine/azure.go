@@ -364,6 +364,9 @@ type AzureOptions struct {
 // AzurePlan works out what a check would do: which pipelines, with which
 // definitions, and what is pushed where. It only reads from Azure DevOps.
 func (e *Engine) AzurePlan(ctx context.Context, opt AzureOptions) (*AzurePlan, error) {
+	if e.isRestricted() {
+		return nil, errRestricted
+	}
 	s := e.Settings()
 	var r ChangesReport
 	var err error

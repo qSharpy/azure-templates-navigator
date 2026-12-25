@@ -250,6 +250,12 @@ func (s *Server) handle(m *message) {
 			s.eng.SetSettings(engine.ParseSettings(p.Settings))
 			s.schedule(50 * time.Millisecond)
 		}
+	case "atn/trusted": // the user trusted the folder (ClientFeatures.Restricted)
+		s.eng.SetRestricted(false)
+		go func() {
+			s.eng.Rescan()
+			s.publish()
+		}()
 	case "textDocument/hover":
 		result = s.hover(m.Params)
 	case "textDocument/definition":
@@ -434,6 +440,9 @@ func (s *Server) initialize(raw json.RawMessage) (interface{}, *rpcError) {
 	s.snippets = p.Capabilities.TextDocument.Completion.CompletionItem.SnippetSupport
 	s.lensRefresh = p.Capabilities.Workspace.CodeLens.RefreshSupport
 	s.eng = engine.New(roots, engine.ParseSettings(p.InitializationOptions.Settings))
+	if s.cf.Restricted {
+		s.eng.SetRestricted(true)
+	}
 	s.eng.Log = func(msg string) { s.logf("%s", msg) }
 	s.eng.Repos.OnChange(func() {
 		s.eng.Invalidate()
@@ -447,7 +456,7 @@ func (s *Server) initialize(raw json.RawMessage) (interface{}, *rpcError) {
 			"hoverProvider":      true,
 			"definitionProvider": true,
 			"completionProvider": map[string]interface{}{
-				"triggerCharacters": []string{" ", ":", "/"},
+				"triggerCharacters": []string{" ", ":", "/", ".", "(", "[", ","},
 			},
 			"codeActionProvider":     map[string]interface{}{"codeActionKinds": []string{"quickfix"}},
 			"documentSymbolProvider": map[string]interface{}{"label": "Azure Pipelines"},

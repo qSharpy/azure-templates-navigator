@@ -103,7 +103,6 @@ func (s *Server) changes() interface{} {
 	out["noLonger"] = r.NoLonger
 	out["allPipelines"] = r.AllPipelines
 	out["allFailing"] = r.AllFailing
-	out["azureEnabled"] = s.eng.Settings().Azure.Enabled
 	if last != nil {
 		out["azure"] = map[string]interface{}{"state": last.State, "summary": last.Summary(), "stale": last.Stale,
 			"totals": last.Totals, "finishedAt": last.FinishedAt, "error": last.Error, "base": last.Base}

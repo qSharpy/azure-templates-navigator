@@ -1,7 +1,7 @@
 'use strict';
 
 // Tree views. They render view models produced by the language server
-// (atn/dependencyTree, atn/workspaceDiagnostics, atn/pipelineCheck, atn/changes, atn/repositories, atn/stats), so labels,
+// (atn/dependencyTree, atn/pipelineCheck, atn/changes, atn/repositories, atn/stats), so labels,
 // descriptions and tooltips are identical to the IntelliJ plugin.
 
 const vscode = require('vscode');
@@ -82,85 +82,6 @@ class DependencyTreeProvider extends Base {
     } else if (n.refFile) {
       item.command = { command: 'azure-templates-navigator.openTemplate', title: 'Go to reference', arguments: [{ filePath: n.refFile, line: n.refLine }] };
     }
-    return item;
-  }
-}
-
-// ── Diagnostics ───────────────────────────────────────────────────────────
-class DiagnosticsTreeProvider extends Base {
-  // mode: 'all' (every problem) or 'changes' (only the ones your work added).
-  constructor(request, mode = 'all') {
-    super(request);
-    this.mode = mode;
-    this.onCounts = () => {};
-  }
-
-  setMode(mode) {
-    this.mode = mode;
-    this.refresh();
-  }
-
-  async getChildren(element) {
-    if (element) return element.children;
-    if (this.mode === 'changes') return this.changes();
-    const files = (await this.request('atn/workspaceDiagnostics')) || [];
-    let errors = 0, warnings = 0;
-    const out = files.map(f => {
-      errors += f.errors; warnings += f.warnings;
-      return { file: f, children: f.diagnostics.map(d => ({ diag: d, file: f })) };
-    });
-    this.onCounts({ errors, warnings });
-    return out;
-  }
-
-  async changes() {
-    const c = await this.request('atn/workspaceDiagnostics', { onlyNew: true });
-    if (!c || !c.available) {
-      this.onCounts({ mode: 'changes', errors: 0, warnings: 0 });
-      return [{ message: (c && c.reason) || 'The language server is not running', tooltip: 'Changes are compared with a git commit: open a folder that is a git repository.' }];
-    }
-    this.onCounts({ mode: 'changes', label: c.label, errors: c.newErrors, warnings: c.newWarnings });
-    const rows = [{
-      base: true,
-      label: `Since ${c.label}`,
-      description: c.existing ? `${c.existing} already there, hidden` : '',
-      tooltip: `Only the problems your changes added since ${c.label}. ${c.existing} problem(s) that were already there are hidden: *Show All Problems* in the title shows them.\n\nClick to compare with another branch or commit.`,
-    }];
-    if (!c.files.length) rows.push({ message: 'No new problems', icon: 'pass' });
-    for (const f of c.files) rows.push({ file: f, children: f.diagnostics.map(d => ({ diag: d, file: f })) });
-    return rows;
-  }
-
-  getTreeItem(el) {
-    if (el.message) {
-      const item = new vscode.TreeItem(el.message, vscode.TreeItemCollapsibleState.None);
-      item.iconPath = new vscode.ThemeIcon(el.icon || 'info', el.icon === 'pass' ? new vscode.ThemeColor('testing.iconPassed') : undefined);
-      item.tooltip = el.tooltip;
-      return item;
-    }
-    if (el.base) {
-      const item = new vscode.TreeItem(el.label, vscode.TreeItemCollapsibleState.None);
-      item.description = el.description;
-      item.tooltip = el.tooltip;
-      item.iconPath = new vscode.ThemeIcon('git-compare');
-      item.command = { command: 'azure-templates-navigator.chooseChangesBase', title: 'Compare with…' };
-      return item;
-    }
-    if (el.diag) {
-      const d = el.diag;
-      const item = new vscode.TreeItem(d.message, vscode.TreeItemCollapsibleState.None);
-      item.description = `Ln ${d.line + 1}`;
-      item.tooltip = `${d.message}\n[${d.code}]`;
-      item.iconPath = new vscode.ThemeIcon(d.severity === 1 ? 'error' : 'warning',
-        new vscode.ThemeColor(d.severity === 1 ? 'list.errorForeground' : 'list.warningForeground'));
-      item.command = { command: 'azure-templates-navigator.openTemplate', title: 'Go to issue', arguments: [{ filePath: el.file.filePath, line: d.line }] };
-      return item;
-    }
-    const f = el.file;
-    const item = new vscode.TreeItem(f.relativePath, vscode.TreeItemCollapsibleState.Expanded);
-    item.description = [f.errors ? `${f.errors} error(s)` : '', f.warnings ? `${f.warnings} warning(s)` : ''].filter(Boolean).join(', ');
-    item.resourceUri = vscode.Uri.file(f.filePath);
-    item.iconPath = vscode.ThemeIcon.File;
     return item;
   }
 }
@@ -302,10 +223,16 @@ class PipelinesTreeProvider extends Base {
     this.onSummary = () => {};
   }
 
-  async getChildren(element) {
-    if (element) return element.children || [];
+  /** Asks the server for every verdict and what your work changed, and passes them to onSummary. */
+  async load() {
     const [reports, changes] = await Promise.all([this.request('atn/pipelineCheck', {}), this.request('atn/changes', {})]);
     this.onSummary({ reports, changes });
+    return { reports, changes };
+  }
+
+  async getChildren(element) {
+    if (element) return element.children || [];
+    const { reports, changes } = await this.load();
     if (reports && !reports.length && !(changes && changes.files && changes.files.length)) return []; // the welcome text
     return [this.mine(changes), this.all(reports)];
   }
@@ -332,6 +259,12 @@ class PipelinesTreeProvider extends Base {
       section: true, id: 'mine', label: 'My changes', icon: 'git-compare', expanded: true, children: [], context: 'myChanges',
       tooltip: 'Only what you changed: the pipelines it reaches, and the problems it added or fixed.',
     };
+    if (!vscode.workspace.isTrusted) {
+      section.description = 'needs a trusted folder';
+      section.tooltip = 'Comparing your work with where it started runs git, which waits until you trust this folder.';
+      section.children = [{ message: 'Trust this folder…', icon: 'workspace-untrusted', tooltip: section.tooltip, command: 'workbench.trust.manage' }];
+      return section;
+    }
     if (!c || !c.available) {
       section.description = (c && c.reason) || 'the language server is not running';
       section.tooltip = 'Changes are compared with a git commit: open a folder that is a git repository.';
@@ -385,8 +318,9 @@ class PipelinesTreeProvider extends Base {
     const None = vscode.TreeItemCollapsibleState.None;
     if (el.message) {
       const item = new vscode.TreeItem(el.message, None);
-      item.iconPath = new vscode.ThemeIcon('info');
+      item.iconPath = new vscode.ThemeIcon(el.icon || 'info');
       item.tooltip = el.tooltip;
+      if (el.command) item.command = { command: el.command, title: el.message };
       return item;
     }
     if (el.base) {
@@ -569,4 +503,4 @@ class FeedbackTreeProvider {
   }
 }
 
-module.exports = { DependencyTreeProvider, DiagnosticsTreeProvider, PipelinesTreeProvider, RepositoriesTreeProvider, StatsTreeProvider, FeedbackTreeProvider };
+module.exports = { DependencyTreeProvider, PipelinesTreeProvider, RepositoriesTreeProvider, StatsTreeProvider, FeedbackTreeProvider };
