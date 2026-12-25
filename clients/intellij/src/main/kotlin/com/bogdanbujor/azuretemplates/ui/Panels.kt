@@ -26,7 +26,9 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
-import com.intellij.openapi.actionSystem.ex.ActionUtil
+import com.intellij.openapi.actionSystem.Presentation
+import com.intellij.openapi.actionSystem.ex.CustomComponentAction
+import com.intellij.openapi.actionSystem.impl.ActionButtonWithText
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
@@ -579,10 +581,12 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
 
     init {
         toolbar(
-            object : DumbAwareAction("Check in Azure DevOps", "See if Azure DevOps accepts your changes, without running anything", AllIcons.Actions.Execute) {
+            object : DumbAwareAction("Check in Azure DevOps", "See if Azure DevOps accepts your changes, without running anything", AllIcons.Actions.Execute), CustomComponentAction {
                 override fun actionPerformed(e: AnActionEvent) = AzureCheck.run(project)
                 override fun getActionUpdateThread() = ActionUpdateThread.BGT
-                override fun update(e: AnActionEvent) = e.presentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+                // with its name: the API to ask for text in a toolbar differs between IDE versions
+                override fun createCustomComponent(presentation: Presentation, place: String): JComponent =
+                    ActionButtonWithText(this, presentation, place, JBUI.size(22, 22))
             },
             action("Connect to Azure DevOps…", AllIcons.General.Web) { AzureCheck.connect(project) },
             action("Compare My Changes With…", AllIcons.Vcs.Branch) { chooseBase() },
