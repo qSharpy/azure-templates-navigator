@@ -59,6 +59,11 @@ type rawDefinition struct {
 	} `json:"_links"`
 }
 
+func (d rawDefinition) definition(project string) Definition {
+	return Definition{ID: d.ID, Name: d.Name, Folder: d.Path, YAMLFilename: d.Process.YAMLFilename,
+		RepoID: d.Repository.ID, RepoType: d.Repository.Type, WebURL: d.Links.Web.Href, Project: project}
+}
+
 // Repository types of a definition (repository.type).
 const (
 	RepoTypeAzure  = "TfsGit"
@@ -102,8 +107,7 @@ func (c *Client) DefinitionsFor(ctx context.Context, project, repoType, repoID s
 			if !strings.EqualFold(d.Repository.Type, repoType) || !strings.EqualFold(d.Repository.ID, repoID) {
 				continue
 			}
-			out = append(out, Definition{ID: d.ID, Name: d.Name, Folder: d.Path, YAMLFilename: d.Process.YAMLFilename,
-				RepoID: d.Repository.ID, RepoType: d.Repository.Type, WebURL: d.Links.Web.Href, Project: project})
+			out = append(out, d.definition(project))
 		}
 		token = hdr.Get("X-Ms-Continuationtoken")
 		if token == "" {

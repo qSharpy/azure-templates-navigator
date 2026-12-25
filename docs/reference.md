@@ -109,7 +109,7 @@ Each feature is computed once by `atn` and shown through the IDE's own UI.
 | Stages / jobs / steps / template calls | Structure view (Cmd/Ctrl+F12) | Outline view, breadcrumbs |
 | Jump to the referenced template | Ctrl/Cmd+click, or the gutter icon on `template:` | Ctrl/Cmd+click |
 | Problems and fixes | Inspections + Alt+Enter; Diagnostics tab | Problems view + quick fixes |
-| Will this pipeline run? | Pipelines tab (every pipeline's verdict, failing first); verdict Code Vision above a pipeline; *Check Pipeline Before Running* (editor right-click menu) | Pipelines view (every pipeline's verdict, failing first); verdict code lens above a pipeline; *Check Pipeline Before Running* (editor right-click menu, palette) |
+| Will this pipeline run? | Pipelines tab (your changes, then every pipeline's verdict, failing first); verdict Code Vision above a pipeline; *Check Pipeline Before Running* (editor right-click menu) | Pipelines view (your changes, then every pipeline's verdict, failing first); verdict code lens above a pipeline; *Check Pipeline Before Running* (editor right-click menu, palette) |
 | Template graph | Graph tab (IntelliJ toolbar and menus) | Graph panel |
 | Graph filters: problems, kinds, repositories, callers/callees | *Only Problems*, *Filter* popup and direction combo in the Graph tab toolbar | Filter bar under the graph toolbar; direction next to *Depth* |
 | Problems by type, most used / mis-called / unused templates, per-repository counts | Stats tab | Stats view |
@@ -224,7 +224,8 @@ When `REF` can't be found, or shares no commit with `HEAD`, `check` exits with 2
 
 `validate` asks Azure DevOps to compile every pipeline your changes reach, at the base and with your changes, without running
 it ([Check in Azure DevOps](README.md#check-in-azure-devops)). It pushes your changed files to a
-`refs/atn/preview/…` ref first (on GitHub with your own git credentials, for pipelines whose YAML lives there: set
+`refs/atn/preview/…` ref first (on GitHub with your own git credentials, for pipelines whose YAML lives there; their
+organization is [found on its own](README.md#code-on-github-pipelines-in-azure-devops), or set
 `repositories.azureDevOpsOrganization`), so it lists what it will send and asks; `--yes` skips the question (required without a terminal).
 It exits with 1 when your changes make Azure reject a pipeline, and 2 when it couldn't check one. `--diff` prints how each
 pipeline's expanded YAML changed. Pass `--root` once per repository when your changes span several (the templates repository

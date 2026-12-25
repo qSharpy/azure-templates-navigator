@@ -14,12 +14,22 @@
     {
       "id": "myChanges",
       "title": "What did my changes break?",
-      "vscode": "When many pipelines already fail, click **Show My Changes** in the title of the **Pipelines** view. It compares your work with where it started (where your branch split from the branch it came from, committed or not): the files you changed, the problems they added and fixed, and the pipelines they reach, with the total underneath. The **Diagnostics** view follows the same switch. Click the *Since* row to compare with another branch or with your last commit. Turn on `changes.dimExistingProblems` to show the older problems as information in the Problems panel.",
-      "intellij": "When many pipelines already fail, turn on **Only My Changes** in the toolbar of the **Pipelines** tab. It compares your work with where it started (where your branch split from the branch it came from, committed or not): the files you changed, the problems they added and fixed, and the pipelines they reach, with the total underneath. The **Diagnostics** tab follows the same switch. *Compare My Changes With…* picks another branch or your last commit. In Settings, *Show problems that were already there before my changes as information* quiets the Problems tool window.",
-      "example": "Since origin/main @ 3f2a1c4    2 commits + uncommitted\nFiles changed (1)\n  templates/run-tests.yml    modified · 3 pipelines use it\n1 file changed · 3 pipelines affected · 4 new errors\n  azure-pipelines.yml    +2 new · 1 already there",
+      "vscode": "The **Pipelines** view starts with **My changes**: only the pipelines your work reaches, with the problems it added and fixed. **All pipelines** below lists everything, also what was broken before you. Your work is compared with where it started (where your branch split from the branch it came from, committed or not); click *Compared with* to pick another branch or your last commit. Turn on `changes.dimExistingProblems` to show the older problems as information in the Problems panel.",
+      "intellij": "The **Pipelines** tab starts with **My changes**: only the pipelines your work reaches, with the problems it added and fixed. **All pipelines** below lists everything, also what was broken before you. Your work is compared with where it started (where your branch split from the branch it came from, committed or not); click *Compared with* to pick another branch or your last commit. In Settings, *Show problems that were already there before my changes as information* quiets the Problems tool window.",
+      "example": "My changes    1 file changed · 3 pipelines affected · 4 new errors\n  Check in Azure DevOps\n  azure-pipelines.yml    +2 new · 1 already there\n  Files changed (1)\n  Compared with origin/main @ 3f2a1c4\nAll pipelines (12)    5 will fail when queued",
       "exampleLanguage": "text",
-      "vscodeButton": "Show My Changes",
-      "vscodeCommand": "azure-templates-navigator.showMyChanges"
+      "vscodeButton": "Open the Pipelines View",
+      "vscodeCommand": "azure-templates-navigator.pipelinesView.focus"
+    },
+    {
+      "id": "checkInAzure",
+      "title": "Ask Azure DevOps before you push",
+      "vscode": "Click **Check in Azure DevOps** in the **Pipelines** view. Azure compiles each pipeline your changes reach, before and after them, without running anything, and shows what it rejects and how the expanded YAML changed. Your pipelines are found on their own, also when your code is on GitHub. If they can't be, paste a link to the pipeline. You need the Azure CLI, signed in with `az login`.",
+      "intellij": "Click **Check in Azure DevOps** in the **Pipelines** tab. Azure compiles each pipeline your changes reach, before and after them, without running anything, and shows what it rejects and how the expanded YAML changed. Your pipelines are found on their own, also when your code is on GitHub. If they can't be, paste a link to the pipeline. You need the Azure CLI, signed in with `az login`.",
+      "example": "My changes\n  Azure DevOps: 1 of 2 compile · 1 rejected because of your changes\n  azure-pipelines.yml\n    Azure DevOps: ✗ rejected (1 problem, 1 new)\n      Unexpected value 'scriptt'",
+      "exampleLanguage": "text",
+      "vscodeButton": "Open the Pipelines View",
+      "vscodeCommand": "azure-templates-navigator.pipelinesView.focus"
     },
     {
       "id": "hoverParameters",

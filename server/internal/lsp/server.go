@@ -342,6 +342,8 @@ func (s *Server) handle(m *message) {
 		result, rerr = s.setChangesBase(m.Params)
 	case "atn/azurePlan":
 		result = s.azurePlan(m.Params)
+	case "atn/azureConnect":
+		result = s.azureConnect(m.Params)
 	case "atn/azureValidate":
 		result = s.azureValidate(m.Params)
 	case "atn/azureCancel":

@@ -54,6 +54,9 @@ type Client struct {
 	// MaxRetries on 429/503 (default 3); MaxWait caps one Retry-After.
 	MaxRetries int
 	MaxWait    time.Duration
+
+	// tenant to ask a token for, instead of looking the organization's up
+	tenant *string
 }
 
 // NewClient returns a client for org with the default base URL.
@@ -67,8 +70,12 @@ func (c *Client) logf(format string, args ...interface{}) {
 	}
 }
 
-// OrgURL is https://dev.azure.com/{org}.
+// OrgURL is https://dev.azure.com/{org} (the base itself without an
+// organization).
 func (c *Client) OrgURL() string {
+	if c.Org == "" {
+		return strings.TrimRight(c.Base, "/")
+	}
 	return strings.TrimRight(c.Base, "/") + "/" + url.PathEscape(c.Org)
 }
 
@@ -110,6 +117,9 @@ var tenants = struct {
 // signed-in account's default tenant is used. It asks anonymously: the
 // x-vss-resourcetenant header of _apis/connectionData.
 func (c *Client) Tenant(ctx context.Context) string {
+	if c.tenant != nil {
+		return *c.tenant
+	}
 	key := c.Base + "|" + strings.ToLower(c.Org)
 	tenants.Lock()
 	t, ok := tenants.m[key]

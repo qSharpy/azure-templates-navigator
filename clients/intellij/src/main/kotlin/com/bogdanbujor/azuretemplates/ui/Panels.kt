@@ -5,6 +5,7 @@ package com.bogdanbujor.azuretemplates.ui
 // content is identical to the VS Code views.
 
 import com.bogdanbujor.azuretemplates.AtnService
+import com.bogdanbujor.azuretemplates.IssueReport
 import com.bogdanbujor.azuretemplates.arr
 import com.bogdanbujor.azuretemplates.int
 import com.bogdanbujor.azuretemplates.list
@@ -14,6 +15,7 @@ import com.bogdanbujor.azuretemplates.settings.AtnSettings
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.intellij.icons.AllIcons
+import com.intellij.ide.BrowserUtil
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.ControlFlowException
@@ -24,6 +26,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
@@ -49,6 +52,7 @@ import com.intellij.util.ui.WrapLayout
 import com.intellij.util.ui.tree.TreeUtil
 import java.awt.BorderLayout
 import java.awt.CardLayout
+import java.awt.Cursor
 import java.awt.FlowLayout
 import java.awt.Graphics
 import java.awt.Graphics2D
@@ -246,8 +250,12 @@ data class Item(
     val error: Boolean = false,
     val data: JsonObject? = null,
     val open: (() -> Unit)? = null,
-    /** Expanded when the tree is built. */
+    /** Expanded when the item first shows; after that the tree keeps what the user did. */
     val expand: Boolean = false,
+    /** An action: drawn as a link, and one click runs [open]. */
+    val link: Boolean = false,
+    /** Tells the item apart across reloads, when its label has counts. */
+    val key: String = label,
 )
 
 internal const val MY_CHANGES_KEY = "azureTemplatesNavigator.pipelines.onlyMyChanges"
@@ -267,14 +275,26 @@ abstract class ServerTreePanel(protected val project: Project) : SimpleToolWindo
             override fun customizeCellRenderer(t: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
                 val item = (value as? DefaultMutableTreeNode)?.userObject as? Item ?: return
                 icon = item.icon
-                append(item.label, if (item.error) SimpleTextAttributes.ERROR_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                append(item.label, when {
+                    item.error -> SimpleTextAttributes.ERROR_ATTRIBUTES
+                    item.link -> SimpleTextAttributes.LINK_ATTRIBUTES
+                    else -> SimpleTextAttributes.REGULAR_ATTRIBUTES
+                })
                 if (item.description.isNotEmpty()) append("  " + item.description, SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 toolTipText = item.tooltip
             }
         }
         tree.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
-                if (e.clickCount == 2) selectedItem()?.open?.invoke()
+                val link = linkAt(e)
+                if (link != null) {
+                    if (e.clickCount == 1 && e.button == MouseEvent.BUTTON1) link.open?.invoke()
+                } else if (e.clickCount == 2) selectedItem()?.open?.invoke()
+            }
+        })
+        tree.addMouseMotionListener(object : MouseAdapter() {
+            override fun mouseMoved(e: MouseEvent) {
+                tree.cursor = Cursor.getPredefinedCursor(if (linkAt(e) != null) Cursor.HAND_CURSOR else Cursor.DEFAULT_CURSOR)
             }
         })
         tree.addKeyListener(object : KeyAdapter() {
@@ -285,6 +305,9 @@ abstract class ServerTreePanel(protected val project: Project) : SimpleToolWindo
         setContent(ScrollPaneFactory.createScrollPane(tree))
         project.messageBus.connect(this).subscribe(AtnService.TOPIC, AtnService.Listener { reload() })
     }
+
+    private fun linkAt(e: MouseEvent): Item? =
+        ((tree.getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Item)?.takeIf { it.link }
 
     protected fun selectedItem(): Item? =
         (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? Item
@@ -302,14 +325,14 @@ abstract class ServerTreePanel(protected val project: Project) : SimpleToolWindo
 
     private val props = PropertiesComponent.getInstance(project)
 
-    /** "Only My Changes", shared by the Pipelines and Diagnostics tabs and remembered per project. */
+    /** "Only My Changes" in the Diagnostics tab, remembered per project. */
     protected var onlyMyChanges: Boolean
         get() = props.getBoolean(MY_CHANGES_KEY, false)
         set(v) = props.setValue(MY_CHANGES_KEY, v, false)
 
-    /** The toolbar's Only My Changes toggle and Compare My Changes With… (Pipelines and Diagnostics tabs). */
+    /** The Diagnostics toolbar's Only My Changes toggle and Compare My Changes With…. */
     protected fun myChangesActions(): Array<AnAction> = arrayOf(
-        object : ToggleAction("Only My Changes", "Show only what your changes did since your work started: the problems they added and fixed, and the pipelines they reach", AllIcons.Actions.Diff), DumbAware {
+        object : ToggleAction("Only My Changes", "Show only the problems your changes added since your work started", AllIcons.Actions.Diff), DumbAware {
             override fun getActionUpdateThread() = ActionUpdateThread.EDT
             override fun isSelected(e: AnActionEvent) = onlyMyChanges
             override fun setSelected(e: AnActionEvent, state: Boolean) { onlyMyChanges = state; service.fireChanged() }
@@ -366,9 +389,8 @@ abstract class ServerTreePanel(protected val project: Project) : SimpleToolWindo
                     Messages.showErrorDialog(project, "Can't compare with $ref: $msg", "Compare My Changes")
                     return@invokeLater
                 }
-                onlyMyChanges = true
+                if (this is DiagnosticsPanel) onlyMyChanges = true
                 service.fireChanged() // both tabs reload
-
             }
         }
     }
@@ -381,14 +403,16 @@ abstract class ServerTreePanel(protected val project: Project) : SimpleToolWindo
         load().thenAccept { json ->
             ApplicationManager.getApplication().invokeLater {
                 if (project.isDisposed) return@invokeLater
-                val expanded = TreeUtil.collectExpandedUserObjects(tree).map { (it as? Item)?.label }.toSet()
+                val expanded = TreeUtil.collectExpandedUserObjects(tree).map { (it as? Item)?.key }.toSet()
+                val known = TreeUtil.treeNodeTraverser(tree.model.root as? DefaultMutableTreeNode)
+                    .mapNotNull { ((it as? DefaultMutableTreeNode)?.userObject as? Item)?.key }.toSet()
                 val root = DefaultMutableTreeNode()
                 build(root, json)
                 (tree.model as DefaultTreeModel).setRoot(root)
                 TreeUtil.treeNodeTraverser(root).forEach { n ->
                     val node = n as DefaultMutableTreeNode
                     val item = node.userObject as? Item
-                    if ((expandTopLevel && node.level == 1) || (item != null && (item.expand || item.label in expanded))) {
+                    if ((expandTopLevel && node.level == 1) || (item != null && (item.key in expanded || (item.expand && item.key !in known)))) {
                         tree.expandPath(TreeUtil.getPathFromRoot(node))
                     }
                 }
@@ -542,30 +566,40 @@ class DiagnosticsPanel(project: Project) : ServerTreePanel(project) {
 
 // ── Pipelines ─────────────────────────────────────────────────────────────
 /**
- * Two views, switched with "Only My Changes" in the toolbar (remembered per project):
- *  - every root pipeline with its verdict ("Will fail when queued: 2 errors"), failing
- *    first, from atn/pipelineCheck without a uri; problems your changes added say "new";
- *  - what your changes did since the commit your work started from (atn/changes): the
- *    base on top (double-click to compare with something else), the files you changed,
- *    the totals, then each pipeline your changes reach with its new and fixed problems.
- * Double-click a pipeline or problem to open it.
+ * Two groups, always both there:
+ *  - My changes: what your work did since the commit it started from (atn/changes): a link that
+ *    checks it in Azure DevOps, each pipeline it reaches with its new and fixed problems, the
+ *    files you changed, and what it is compared with;
+ *  - All pipelines: every root pipeline with its verdict ("Will fail when queued: 2 errors"),
+ *    failing first (atn/pipelineCheck without a uri); problems your changes added say "new".
+ * Double-click a pipeline or problem to open it; links take one click.
  */
 class PipelinesPanel(project: Project) : ServerTreePanel(project) {
     override val expandTopLevel = false
 
     init {
         toolbar(
-            *myChangesActions(),
-            action("Check in Azure DevOps", AllIcons.Actions.Execute) { AzureCheck.run(project) },
+            object : DumbAwareAction("Check in Azure DevOps", "See if Azure DevOps accepts your changes, without running anything", AllIcons.Actions.Execute) {
+                override fun actionPerformed(e: AnActionEvent) = AzureCheck.run(project)
+                override fun getActionUpdateThread() = ActionUpdateThread.BGT
+                override fun update(e: AnActionEvent) = e.presentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+            },
+            action("Connect to Azure DevOps…", AllIcons.General.Web) { AzureCheck.connect(project) },
+            action("Compare My Changes With…", AllIcons.Vcs.Branch) { chooseBase() },
             action("Refresh", AllIcons.Actions.Refresh) { service.execute("atn.refresh"); reload() },
             action("Expand All", AllIcons.Actions.Expandall) { TreeUtil.expandAll(tree) },
             action("Collapse All", AllIcons.Actions.Collapseall) { TreeUtil.collapseAll(tree, 1) },
+            action("How This Tab Works", AllIcons.Actions.Help) { BrowserUtil.browse("${IssueReport.DOCS_URL}#the-pipelines-view") },
         )
         contextMenu(action("Open", AllIcons.Actions.EditSource) { selectedItem()?.open?.invoke() })
         reload()
     }
 
-    override fun load() = if (onlyMyChanges) service.changes() else service.pipelineChecks()
+    /** {changes: atn/changes, reports: atn/pipelineCheck}, either null when there is none. */
+    override fun load(): CompletableFuture<JsonElement?> =
+        service.changes().thenCombine<JsonElement?, JsonElement?>(service.pipelineChecks()) { changes, reports ->
+            JsonObject().apply { add("changes", changes); add("reports", reports) }
+        }
 
     private fun verdictIcon(verdict: String): Icon = when (verdict) {
         "fail" -> AllIcons.General.Error
@@ -575,7 +609,17 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
     }
 
     override fun build(root: DefaultMutableTreeNode, json: JsonElement?) {
-        if (onlyMyChanges) buildChanges(root, json.obj()) else buildAll(root, json)
+        val changes = json.obj()?.get("changes").obj()
+        if (changes != null) {
+            val mine = DefaultMutableTreeNode(Item("My changes", when {
+                changes.get("available")?.asBoolean != true -> changes.str("reason").ifEmpty { "nothing to compare with" }
+                changes.list("files").isEmpty() -> "nothing changed yet"
+                else -> changes.str("summary")
+            }, AllIcons.Actions.Diff, "Only what you changed: the pipelines it reaches, and the problems it added or fixed", expand = true))
+            if (changes.get("available")?.asBoolean == true) buildChanges(mine, changes)
+            root.add(mine)
+        }
+        buildAll(root, json.obj()?.get("reports"))
     }
 
     private fun problemNode(p: JsonObject, fixed: Boolean = false): DefaultMutableTreeNode {
@@ -610,14 +654,13 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
         }
         val failing = reports.count { it.str("verdict") == "fail" }
         val warned = reports.count { it.str("verdict") == "warn" }
-        val fresh = reports.sumOf { it.get("change").obj()?.int("new") ?: 0 }
-        val summary = when {
-            failing > 0 -> "$failing of ${reports.size} pipelines will fail when queued"
-            warned > 0 -> "$warned of ${reports.size} pipelines may fail while running"
-            else -> "All ${reports.size} pipelines: no problems found"
-        }
-        root.add(DefaultMutableTreeNode(Item(summary, if (fresh > 0) "+$fresh new from your changes" else "",
-            verdictIcon(if (failing > 0) "fail" else if (warned > 0) "warn" else "ok"))))
+        val all = DefaultMutableTreeNode(Item("All pipelines (${reports.size})", when {
+            failing > 0 -> "$failing will fail when queued"
+            warned > 0 -> "$warned may fail"
+            else -> "no problems found"
+        }, AllIcons.Actions.ListFiles, "Every pipeline in this project and whether it will run, failing first. Counts all problems, including the ones that were there before your changes",
+            expand = true, key = "All pipelines"))
+        root.add(all)
         for (r in reports) {
             val path = r.str("filePath")
             val change = r.get("change").obj()
@@ -627,7 +670,7 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
             val node = DefaultMutableTreeNode(Item(r.str("relativePath"), desc, verdictIcon(r.str("verdict")), tip,
                 data = r, open = { service.openFile(path) }))
             for (p in r.list("problems")) node.add(problemNode(p))
-            root.add(node)
+            all.add(node)
         }
     }
 
@@ -686,73 +729,27 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
         return node
     }
 
-    private fun buildChanges(root: DefaultMutableTreeNode, c: JsonObject?) {
-        if (c == null) {
-            root.add(DefaultMutableTreeNode(Item("Comparing with where your work started…", "waiting for the language server", AllIcons.Process.Step_1)))
-            return
-        }
-        if (c.get("available")?.asBoolean != true) {
-            root.add(DefaultMutableTreeNode(Item(c.str("reason").ifEmpty { "Nothing to compare with" }, icon = AllIcons.General.Information,
-                tooltip = "Changes are compared with a git commit: open a project that is a git repository")))
-            return
-        }
-        val bases = c.list("bases")
-        val base = bases.firstOrNull()
-        val commits = base?.int("commits") ?: 0
-        val baseDesc = when {
-            commits > 0 -> "$commits commit${if (commits == 1) "" else "s"} + uncommitted"
-            base?.str("ref") == "HEAD" -> ""
-            else -> "uncommitted"
-        }
-        val baseTip = bases.joinToString("<br>") { b ->
-            StringUtil.escapeXmlEntities("${b.str("repo")}: ${b.str("detail")}") + (b.str("error").takeIf { it.isNotEmpty() }?.let { "<br>⚠ " + StringUtil.escapeXmlEntities(it) } ?: "")
-        }
-        root.add(DefaultMutableTreeNode(Item("Since ${c.str("label")}", baseDesc,
-            if (bases.any { it.str("error").isNotEmpty() }) AllIcons.General.Warning else AllIcons.Vcs.Branch,
-            "<html>$baseTip<br><br>Double-click to compare with another branch or commit</html>", open = { chooseBase() })))
-        // what you changed first, then what it did to the pipelines
-        val files = c.list("files")
-        if (files.isNotEmpty()) {
-            val group = DefaultMutableTreeNode(Item("Files changed (${files.size})", icon = AllIcons.Actions.ListChanges, expand = true))
-            for (f in files) {
-                val parts = mutableListOf(f.str("status"))
-                f.int("pipelines").takeIf { it > 0 }?.let { parts += "$it pipeline${if (it == 1) "" else "s"} use it" }
-                f.list("new").size.takeIf { it > 0 }?.let { parts += "+$it new" }
-                f.list("fixed").size.takeIf { it > 0 }?.let { parts += "$it fixed" }
-                val path = f.str("filePath")
-                val node = DefaultMutableTreeNode(Item(f.str("relativePath"), parts.joinToString(" · "), AllIcons.FileTypes.Yaml,
-                    data = f, open = if (f.str("status") != "deleted") ({ service.openFile(path) }) else null))
-                f.list("new").forEach { node.add(problemNode(it)) }
-                f.list("fixed").forEach { node.add(problemNode(it, fixed = true)) }
-                group.add(node)
-            }
-            root.add(group)
-        }
-        val newErrors = c.int("newErrors")
-        root.add(DefaultMutableTreeNode(Item(c.str("summary"), "${c.int("allFailing")} of ${c.int("allPipelines")} fail in total",
-            if (newErrors > 0) AllIcons.General.Error else AllIcons.General.InspectionsOK,
-            "<html>What your changes did to the pipelines below<br><br>In total, ${c.int("allFailing")} of ${c.int("allPipelines")} pipelines fail when queued, " +
-                "counting problems that were there before your changes.<br>Double-click to see every pipeline</html>", open = { onlyMyChanges = false; reload() })))
+    private fun buildChanges(root: DefaultMutableTreeNode, c: JsonObject) {
         // Check in Azure DevOps: the last check, or an offer to run one
         val az = c.get("azure").obj()
-        if (az != null || c.get("azureEnabled")?.asBoolean == true) {
+        if (az != null || c.list("pipelines").isNotEmpty()) {
             val running = az?.str("state") == "running"
             val stale = az?.get("stale")?.asBoolean == true
             val totals = az?.get("totals").obj()
             val warn = az != null && (az.str("state") == "failed" || stale || (totals?.int("withNewProblems") ?: 0) > 0 || (totals?.int("disagree") ?: 0) > 0)
             val desc = when {
-                az == null -> "compile these pipelines in Azure DevOps"
+                az == null -> "see if Azure accepts your changes"
                 running -> ""
-                stale -> "out of date · double-click to check again"
-                else -> ago(az.str("finishedAt"))
+                stale -> "out of date · click to check again"
+                else -> "${ago(az.str("finishedAt"))} · click to check again"
             }
             val error = az?.str("error")?.takeIf { it.isNotEmpty() }?.let { StringUtil.escapeXmlEntities(it) + "<br><br>" } ?: ""
             root.add(DefaultMutableTreeNode(Item(az?.str("summary") ?: "Check in Azure DevOps", desc,
                 when { running -> AllIcons.Process.Step_1; warn -> AllIcons.General.Warning; else -> AllIcons.Actions.Execute },
-                "<html>${error}Azure DevOps compiles each pipeline below, at the base and with your changes, without running it. Double-click to check again.<br><br>" +
+                "<html>${error}Azure DevOps compiles each pipeline below, before and after your changes, without running it. You confirm what is sent first.<br><br>" +
                     "Azure checks what makes a run fail when it is queued (YAML, templates, parameters, dependsOn, tasks, environments). " +
                     "It doesn't check pools, variable groups, service connections or task inputs, and PR-only branches (Build.Reason) can't be previewed.</html>",
-                open = { AzureCheck.run(project) })))
+                open = { AzureCheck.run(project) }, link = !running)))
         }
         for (p in c.list("pipelines")) {
             val path = p.str("filePath")
@@ -775,6 +772,31 @@ class PipelinesPanel(project: Project) : ServerTreePanel(project) {
             })
             root.add(node)
         }
+        val files = c.list("files")
+        if (files.isNotEmpty()) {
+            val group = DefaultMutableTreeNode(Item("Files changed (${files.size})", icon = AllIcons.Actions.ListChanges, key = "Files changed"))
+            for (f in files) {
+                val parts = mutableListOf(f.str("status"))
+                f.int("pipelines").takeIf { it > 0 }?.let { parts += "$it pipeline${if (it == 1) "" else "s"} use it" }
+                f.list("new").size.takeIf { it > 0 }?.let { parts += "+$it new" }
+                f.list("fixed").size.takeIf { it > 0 }?.let { parts += "$it fixed" }
+                val path = f.str("filePath")
+                val node = DefaultMutableTreeNode(Item(f.str("relativePath"), parts.joinToString(" · "), AllIcons.FileTypes.Yaml,
+                    data = f, open = if (f.str("status") != "deleted") ({ service.openFile(path) }) else null))
+                f.list("new").forEach { node.add(problemNode(it)) }
+                f.list("fixed").forEach { node.add(problemNode(it, fixed = true)) }
+                group.add(node)
+            }
+            root.add(group)
+        }
+        val bases = c.list("bases")
+        val commits = bases.firstOrNull()?.int("commits") ?: 0
+        val baseTip = bases.joinToString("<br>") { b ->
+            StringUtil.escapeXmlEntities("${b.str("repo")}: ${b.str("detail")}") + (b.str("error").takeIf { it.isNotEmpty() }?.let { "<br>⚠ " + StringUtil.escapeXmlEntities(it) } ?: "")
+        } + if (commits > 0) "<br>$commits commit${if (commits == 1) "" else "s"} + uncommitted changes" else ""
+        root.add(DefaultMutableTreeNode(Item(if (bases.firstOrNull()?.str("ref") == "HEAD") "Uncommitted changes only" else "Compared with ${c.str("label")}", "click to change",
+            if (bases.any { it.str("error").isNotEmpty() }) AllIcons.General.Warning else AllIcons.Vcs.Branch,
+            "<html>$baseTip<br><br>Click to compare with another branch or commit</html>", open = { chooseBase() }, link = true)))
     }
 
 }

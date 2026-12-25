@@ -56,6 +56,15 @@ type Static string
 
 func (s Static) Token(context.Context, string) (string, error) { return string(s), nil }
 
+// SignInError says why there is no token, with the command that fixes it.
+type SignInError struct {
+	Message string
+	Command string // az login …
+	NoCLI   bool   // az isn't installed (or not found)
+}
+
+func (e *SignInError) Error() string { return e.Message }
+
 // AzCLI gets tokens from the Azure CLI: `az account get-access-token`. They
 // are cached per tenant until five minutes before they expire.
 type AzCLI struct {
@@ -101,14 +110,15 @@ func (a *AzCLI) Token(ctx context.Context, tenant string) (string, error) {
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || os.IsNotExist(err) {
-			return "", fmt.Errorf("the Azure CLI (az) is not installed or not on the PATH; install it, run `%s`, or set azure.azPath", LoginHint(tenant))
+			return "", &SignInError{Message: fmt.Sprintf("the Azure CLI (az) is not installed or not on the PATH; install it, run `%s`, or set azure.azPath", LoginHint(tenant)),
+				Command: LoginHint(tenant), NoCLI: true}
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if i := strings.Index(msg, "\n"); i > 0 {
 			msg = msg[:i]
 		}
 		msg = strings.TrimPrefix(msg, "ERROR: ")
-		return "", fmt.Errorf("az couldn't get a token (%s); run `%s`", msg, LoginHint(tenant))
+		return "", &SignInError{Message: fmt.Sprintf("az couldn't get a token (%s); run `%s`", msg, LoginHint(tenant)), Command: LoginHint(tenant)}
 	}
 	var resp struct {
 		AccessToken string      `json:"accessToken"`

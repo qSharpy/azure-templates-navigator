@@ -120,8 +120,8 @@ class AtnSettingsConfigurable : BoundConfigurable("Azure Templates Navigator") {
             }
             group("Check in Azure DevOps") {
                 row {
-                    checkBox("Offer to check my changes in Azure DevOps").bindSelected(s::azureEnabled)
-                        .comment("Azure DevOps compiles each pipeline your changes reach, at the base and with your changes, without running it (Pipelines tab, My Changes). Your changed YAML files are pushed to a refs/atn/preview/… ref first (no branch, no CI run), and you confirm each check")
+                    checkBox("Check my changes in Azure DevOps").bindSelected(s::azureEnabled)
+                        .comment("Azure DevOps compiles each pipeline your changes reach, at the base and with your changes, without running it (Pipelines tab; clicking Check in Azure DevOps there turns this on). Your changed YAML files are pushed to a refs/atn/preview/… ref first (no branch, no CI run), and you confirm each check")
                 }
                 row { checkBox("Keep the refs/atn/preview/… refs after a check").bindSelected(s::azureKeepSnapshots) }
                 row("Azure CLI (az):") {
@@ -147,7 +147,7 @@ class AtnSettingsConfigurable : BoundConfigurable("Azure Templates Navigator") {
                 row { textArea().rows(3).bindText(s::urls).align(AlignX.FILL).comment("One per line: <alias | org/repo | repo>=<clone URL>. Can also be committed in .azure-templates-navigator.json") }
                 row("Local paths:") {}
                 row { textArea().rows(2).bindText(s::localPaths).align(AlignX.FILL).comment("One per line: <alias | org/repo | repo>=<folder>") }
-                row("Azure DevOps organization:") { textField().bindText(s::azureDevOpsOrganization).comment("Only needed when it can't be inferred from the project's git remote") }
+                row("Azure DevOps organization:") { textField().bindText(s::azureDevOpsOrganization).comment("Only needed when it can't be worked out. For code on GitHub, Connect to Azure DevOps in the Pipelines tab is easier: paste a link to the pipeline") }
                 row("Azure DevOps project:") { textField().bindText(s::azureDevOpsProject) }
                 row("GitHub Enterprise host:") { textField().bindText(s::githubEnterpriseHost) }
                 row("git executable:") { textField().bindText(s::gitPath) }

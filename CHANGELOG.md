@@ -3,6 +3,26 @@
 One changelog for the `atn` server, the VS Code extension and the IntelliJ plugin. They share a version.
 For history before 2.0.0, see the CHANGELOGs of the former `azure-templates-vscode-extension` (1.x) and `azure-templates-intellij` (1.x) repositories.
 
+## [2.13.0] — 2026-12-25
+
+Easier to start with: no configuration for pipelines in Azure DevOps with code on GitHub, and a Pipelines view without modes.
+
+### Added
+
+- **Check in Azure DevOps finds your pipelines on its own** when the code is on GitHub. It looks in every Azure DevOps organization you belong to for pipelines that read the repository, and remembers the answer. It used to stop with *atn can't tell which Azure DevOps organization runs its pipelines* until you set `repositories.azureDevOpsOrganization`.
+- **Connect to Azure DevOps…** for when that isn't enough: paste a link to the pipeline, copied from the browser. It is checked right away, with the reason when it isn't the right one (another repository, a fork, no access). No settings or `.azure-templates-navigator.json` needed; both still work.
+- When the Azure CLI is missing or signed out, the message offers what to do: *Install Azure CLI*, *Sign In* (VS Code) or *Copy Command* (IntelliJ).
+- A *How the Pipelines View Works* button, a guide to it in the documentation, and an *Ask Azure DevOps before you push* tip.
+
+### Changed
+
+- **The Pipelines view shows both lists, one under the other**: *My changes* (only the pipelines your work reaches) and *All pipelines*. There is no switch between the two any more. *Check in Azure DevOps* is always the first row under *My changes* and a button in the view's title, also before it is turned on: the first click turns it on.
+- In VS Code, the number on the view's icon counts the errors your changes added, not every failing pipeline.
+- IntelliJ: actions in the Pipelines tab are links that take one click, *Check in Azure DevOps* has its name in the toolbar, and groups you collapse stay collapsed.
+- On a new install, Pipelines is the first and largest view in the VS Code sidebar, and the views below the graph start collapsed.
+- The Diagnostics view keeps its own switch: *Show Only Problems From My Changes* and *Show All Problems*.
+- Organizations with up to 1000 projects are searched (it was 100), eight projects at a time.
+
 ## [2.12.0] — 2026-11-27
 
 ### Added

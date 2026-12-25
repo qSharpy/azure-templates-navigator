@@ -2,7 +2,7 @@
   "name": "azure-templates-navigator",
   "displayName": "Azure Templates Navigator",
   "description": "Hover, validate, autocomplete and navigate Azure Pipelines YAML templates — including templates from other repositories, which are downloaded automatically.",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "publisher": "bogdanbujor",
   "license": "MIT",
   "icon": "logo.png",
@@ -61,7 +61,7 @@
         "azure-templates-navigator.changes.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Compare the workspace with the commit your work started from (where this branch split from the branch it was created from, or a base you choose). The Pipelines view's *My changes* mode and the verdict above each pipeline then show the problems your changes added and fixed. Needs a git repository."
+          "description": "Compare the workspace with the commit your work started from (where this branch split from the branch it was created from, or a base you choose). The Pipelines view's *My changes* section and the verdict above each pipeline then show the problems your changes added and fixed. Needs a git repository."
         },
         "azure-templates-navigator.changes.dimExistingProblems": {
           "type": "boolean",
@@ -71,7 +71,7 @@
         "azure-templates-navigator.azure.enabled": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Offer to check the pipelines your changes reach with Azure DevOps itself (*Check in Azure DevOps* in the Pipelines view's *My changes* mode). Azure compiles each pipeline at the base and with your changes, without running it. Your changed YAML files are pushed to a `refs/atn/preview/…` ref first (no branch, no CI run); you confirm each check. Signs in with the Azure CLI (`az login --allow-no-subscriptions`)."
+          "markdownDescription": "Check the pipelines your changes reach with Azure DevOps itself (*Check in Azure DevOps* in the Pipelines view turns this on). Azure compiles each pipeline at the base and with your changes, without running it. Your changed YAML files are pushed to a `refs/atn/preview/…` ref first (no branch, no CI run); you confirm each check. Signs in with the Azure CLI (`az login --allow-no-subscriptions`)."
         },
         "azure-templates-navigator.azure.keepSnapshots": {
           "type": "boolean",
@@ -134,7 +134,7 @@
         "azure-templates-navigator.repositories.azureDevOpsOrganization": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Azure DevOps organization hosting `type: git` repositories, and the one *Check in Azure DevOps* uses for pipelines whose YAML lives on GitHub. Only needed when it can't be inferred from your repository's `origin` remote (e.g. your code lives on GitHub)."
+          "markdownDescription": "Azure DevOps organization, only needed when it can't be worked out from your repository's `origin` remote: for `type: git` repositories, and for *Check in Azure DevOps* when your code is on GitHub and its pipelines aren't found on their own (*Azure Templates: Connect to Azure DevOps…* is the easier way: paste a link to the pipeline)."
         },
         "azure-templates-navigator.repositories.azureDevOpsProject": {
           "type": "string",
@@ -161,13 +161,13 @@
     "commands": [
       {
         "command": "azure-templates-navigator.showMyChanges",
-        "title": "Show My Changes",
+        "title": "Show Only Problems From My Changes",
         "category": "Azure Templates",
         "icon": "$(git-compare)"
       },
       {
         "command": "azure-templates-navigator.showAllPipelines",
-        "title": "Show Everything",
+        "title": "Show All Problems",
         "category": "Azure Templates",
         "icon": "$(list-flat)"
       },
@@ -181,7 +181,19 @@
         "command": "azure-templates-navigator.checkInAzure",
         "title": "Check in Azure DevOps",
         "category": "Azure Templates",
-        "icon": "$(cloud-upload)"
+        "icon": "$(azure-devops)"
+      },
+      {
+        "command": "azure-templates-navigator.connectAzure",
+        "title": "Connect to Azure DevOps…",
+        "category": "Azure Templates",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "azure-templates-navigator.pipelinesHelp",
+        "title": "How the Pipelines View Works",
+        "category": "Azure Templates",
+        "icon": "$(question)"
       },
       {
         "command": "azure-templates-navigator.showExpansionDiff",
@@ -329,40 +341,47 @@
     "views": {
       "azure-templates-navigator": [
         {
-          "id": "azure-templates-navigator.templateTree",
-          "name": "Dependencies",
-          "icon": "$(type-hierarchy-sub)"
-        },
-        {
           "id": "azure-templates-navigator.pipelinesView",
           "name": "Pipelines",
-          "icon": "$(pass)"
+          "icon": "$(pass)",
+          "initialSize": 4
+        },
+        {
+          "id": "azure-templates-navigator.templateTree",
+          "name": "Dependencies",
+          "icon": "$(type-hierarchy-sub)",
+          "initialSize": 2
         },
         {
           "id": "azure-templates-navigator.graphView",
           "name": "Template Graph",
           "type": "webview",
-          "icon": "$(type-hierarchy)"
+          "icon": "$(type-hierarchy)",
+          "initialSize": 2
         },
         {
           "id": "azure-templates-navigator.diagnosticsPanel",
           "name": "Diagnostics",
-          "icon": "$(error)"
+          "icon": "$(error)",
+          "visibility": "collapsed"
         },
         {
           "id": "azure-templates-navigator.repositoriesView",
           "name": "Repositories",
-          "icon": "$(repo)"
+          "icon": "$(repo)",
+          "visibility": "collapsed"
         },
         {
           "id": "azure-templates-navigator.statsView",
           "name": "Stats",
-          "icon": "$(graph)"
+          "icon": "$(graph)",
+          "visibility": "collapsed"
         },
         {
           "id": "azure-templates-navigator.feedbackView",
           "name": "Help and Feedback",
-          "icon": "$(feedback)"
+          "icon": "$(feedback)",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -425,28 +444,43 @@
         },
         {
           "command": "azure-templates-navigator.showMyChanges",
-          "when": "view =~ /^azure-templates-navigator\\.(pipelinesView|diagnosticsPanel)$/ && azure-templates-navigator.pipelinesMode != changes",
+          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode != changes",
           "group": "navigation@0"
         },
         {
           "command": "azure-templates-navigator.showAllPipelines",
-          "when": "view =~ /^azure-templates-navigator\\.(pipelinesView|diagnosticsPanel)$/ && azure-templates-navigator.pipelinesMode == changes",
+          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode == changes",
           "group": "navigation@0"
         },
         {
           "command": "azure-templates-navigator.chooseChangesBase",
-          "when": "view =~ /^azure-templates-navigator\\.(pipelinesView|diagnosticsPanel)$/",
+          "when": "view == azure-templates-navigator.diagnosticsPanel && azure-templates-navigator.problemsMode == changes",
           "group": "navigation@1"
         },
         {
           "command": "azure-templates-navigator.checkInAzure",
-          "when": "view == azure-templates-navigator.pipelinesView && azure-templates-navigator.pipelinesMode == changes && config.azure-templates-navigator.azure.enabled",
-          "group": "navigation@2"
+          "when": "view == azure-templates-navigator.pipelinesView",
+          "group": "navigation@0"
         },
         {
           "command": "azure-templates-navigator.refresh",
           "when": "view == azure-templates-navigator.pipelinesView",
           "group": "navigation@9"
+        },
+        {
+          "command": "azure-templates-navigator.pipelinesHelp",
+          "when": "view == azure-templates-navigator.pipelinesView",
+          "group": "navigation@10"
+        },
+        {
+          "command": "azure-templates-navigator.connectAzure",
+          "when": "view == azure-templates-navigator.pipelinesView",
+          "group": "1_azure@1"
+        },
+        {
+          "command": "azure-templates-navigator.chooseChangesBase",
+          "when": "view == azure-templates-navigator.pipelinesView",
+          "group": "1_azure@2"
         }
       ],
       "view/item/context": [
@@ -519,6 +553,16 @@
           "command": "azure-templates-navigator.showExpansionDiff",
           "when": "view == azure-templates-navigator.pipelinesView && viewItem == azureExpansion",
           "group": "inline@1"
+        },
+        {
+          "command": "azure-templates-navigator.connectAzure",
+          "when": "view == azure-templates-navigator.pipelinesView && viewItem == azureCheck",
+          "group": "inline@1"
+        },
+        {
+          "command": "azure-templates-navigator.chooseChangesBase",
+          "when": "view == azure-templates-navigator.pipelinesView && viewItem =~ /^(myChanges|changesBase)$/",
+          "group": "inline@1"
         }
       ],
       "commandPalette": [
@@ -584,13 +628,24 @@
           {
             "id": "myChanges",
             "title": "What did my changes break?",
-            "description": "When many pipelines already fail, click **Show My Changes** in the title of the **Pipelines** view. It compares your work with where it started (where your branch split from the branch it came from, committed or not): the files you changed, the problems they added and fixed, and the pipelines they reach, with the total underneath. The **Diagnostics** view follows the same switch. Click the *Since* row to compare with another branch or with your last commit. Turn on \"changes.dimExistingProblems\" to show the older problems as information in the Problems panel.\n[Show My Changes](command:azure-templates-navigator.showMyChanges)",
+            "description": "The **Pipelines** view starts with **My changes**: only the pipelines your work reaches, with the problems it added and fixed. **All pipelines** below lists everything, also what was broken before you. Your work is compared with where it started (where your branch split from the branch it came from, committed or not); click *Compared with* to pick another branch or your last commit. Turn on \"changes.dimExistingProblems\" to show the older problems as information in the Problems panel.\n[Open the Pipelines View](command:azure-templates-navigator.pipelinesView.focus)",
             "media": {
               "image": "media/tips/myChanges.png",
               "altText": "What did my changes break?"
             },
             "completionEvents": [
-              "onCommand:azure-templates-navigator.showMyChanges"
+              "onCommand:azure-templates-navigator.pipelinesView.focus"
+            ]
+          },
+          {
+            "id": "checkInAzure",
+            "title": "Ask Azure DevOps before you push",
+            "description": "Click **Check in Azure DevOps** in the **Pipelines** view. Azure compiles each pipeline your changes reach, before and after them, without running anything, and shows what it rejects and how the expanded YAML changed. Your pipelines are found on their own, also when your code is on GitHub. If they can't be, paste a link to the pipeline. You need the Azure CLI, signed in with \"az login\".\n[Open the Pipelines View](command:azure-templates-navigator.pipelinesView.focus)",
+            "media": {
+              "markdown": "media/tips/checkInAzure.md"
+            },
+            "completionEvents": [
+              "onCommand:azure-templates-navigator.pipelinesView.focus"
             ]
           },
           {

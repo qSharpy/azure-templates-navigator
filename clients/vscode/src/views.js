@@ -88,8 +88,7 @@ class DependencyTreeProvider extends Base {
 
 // ── Diagnostics ───────────────────────────────────────────────────────────
 class DiagnosticsTreeProvider extends Base {
-  // mode: 'all' (every problem) or 'changes' (only the ones your work added),
-  // shared with the Pipelines view.
+  // mode: 'all' (every problem) or 'changes' (only the ones your work added).
   constructor(request, mode = 'all') {
     super(request);
     this.mode = mode;
@@ -125,7 +124,7 @@ class DiagnosticsTreeProvider extends Base {
       base: true,
       label: `Since ${c.label}`,
       description: c.existing ? `${c.existing} already there, hidden` : '',
-      tooltip: `Only the problems your changes added since ${c.label}. ${c.existing} problem(s) that were already there are hidden: *Show Everything* in the title shows them.\n\nClick to compare with another branch or commit.`,
+      tooltip: `Only the problems your changes added since ${c.label}. ${c.existing} problem(s) that were already there are hidden: *Show All Problems* in the title shows them.\n\nClick to compare with another branch or commit.`,
     }];
     if (!c.files.length) rows.push({ message: 'No new problems', icon: 'pass' });
     for (const f of c.files) rows.push({ file: f, children: f.diagnostics.map(d => ({ diag: d, file: f })) });
@@ -237,12 +236,12 @@ class RepositoriesTreeProvider extends Base {
 }
 
 // ── Pipelines ─────────────────────────────────────────────────────────────
-// Two modes, switched from the view title:
-//  - all: every root pipeline with its verdict (atn/pipelineCheck without a
-//    uri), failing first; problems your work added are marked "new".
-//  - changes: what your work changed since where it started (atn/changes):
-//    the pipelines it reaches, each with its new and fixed problems, and the
-//    files you changed. The first row names the base; click it to change it.
+// Two sections, always both there:
+//  - My changes: what your work did since where it started (atn/changes): a
+//    row that checks it in Azure DevOps, the pipelines it reaches with their
+//    new and fixed problems, the files you changed, and what it is compared with.
+//  - All pipelines: every root pipeline with its verdict (atn/pipelineCheck
+//    without a uri), failing first; problems your work added are marked "new".
 const VERDICT_ICON = {
   fail: ['error', 'list.errorForeground'],
   warn: ['warning', 'list.warningForeground'],
@@ -298,72 +297,63 @@ function azureNode(a) {
 }
 
 class PipelinesTreeProvider extends Base {
-  constructor(request, mode = 'all') {
+  constructor(request) {
     super(request);
-    this.mode = mode;
     this.onSummary = () => {};
-  }
-
-  setMode(mode) {
-    if (this.mode === mode) return;
-    this.mode = mode;
-    this.refresh();
   }
 
   async getChildren(element) {
     if (element) return element.children || [];
-    return this.mode === 'changes' ? this.changes() : this.all();
+    const [reports, changes] = await Promise.all([this.request('atn/pipelineCheck', {}), this.request('atn/changes', {})]);
+    this.onSummary({ reports, changes });
+    if (reports && !reports.length && !(changes && changes.files && changes.files.length)) return []; // the welcome text
+    return [this.mine(changes), this.all(reports)];
   }
 
-  async all() {
-    const reports = await this.request('atn/pipelineCheck', {});
+  all(reports) {
     if (!reports) {
-      this.onSummary({ mode: 'all', reports: null });
-      return [{ message: 'Diagnostics are turned off', tooltip: 'Turn on azure-templates-navigator.diagnostics.enabled to check pipelines' }];
+      return {
+        section: true, id: 'all', label: 'All pipelines', icon: 'list-flat', expanded: true, children: [
+          { message: 'Diagnostics are turned off', tooltip: 'Turn on azure-templates-navigator.diagnostics.enabled to check pipelines' }],
+      };
     }
-    this.onSummary({ mode: 'all', reports });
-    return reports.map(r => ({ report: r, children: r.problems.map(p => ({ problem: p })) }));
+    const failing = reports.filter(r => r.verdict === 'fail').length;
+    const warned = reports.filter(r => r.verdict === 'warn').length;
+    return {
+      section: true, id: 'all', label: `All pipelines (${reports.length})`, icon: 'list-flat', expanded: true,
+      description: failing ? `${failing} will fail when queued` : warned ? `${warned} may fail` : 'no problems found',
+      tooltip: 'Every pipeline in this workspace and whether it will run, failing first. Counts all problems, including the ones that were there before your changes.',
+      children: reports.map(r => ({ report: r, children: r.problems.map(p => ({ problem: p })) })),
+    };
   }
 
-  async changes() {
-    const c = await this.request('atn/changes', {});
-    this.onSummary({ mode: 'changes', changes: c });
-    if (!c) return [{ message: 'The language server is not running' }];
-    if (!c.available) {
-      return [{ message: c.reason || 'Nothing to compare with', tooltip: 'Changes are compared with a git commit: open a folder that is a git repository.' }];
+  mine(c) {
+    const section = {
+      section: true, id: 'mine', label: 'My changes', icon: 'git-compare', expanded: true, children: [], context: 'myChanges',
+      tooltip: 'Only what you changed: the pipelines it reaches, and the problems it added or fixed.',
+    };
+    if (!c || !c.available) {
+      section.description = (c && c.reason) || 'the language server is not running';
+      section.tooltip = 'Changes are compared with a git commit: open a folder that is a git repository.';
+      return section;
     }
     const base = c.bases[0] || {};
-    const rows = [{
-      base: true,
-      label: `Since ${c.label}`,
-      description: base.commits ? `${base.commits} commit${base.commits === 1 ? '' : 's'} + uncommitted` : base.ref === 'HEAD' ? '' : 'uncommitted',
-      tooltip: c.bases.map(b => `${b.repo}: ${b.detail}${b.error ? `\n⚠ ${b.error}` : ''}`).join('\n') + '\n\nClick to compare with another branch or commit.',
-      warn: c.bases.some(b => b.error),
-    }];
-    // what you changed first, then what it did to the pipelines
-    if (c.files.length) {
-      rows.push({
-        section: true, label: `Files changed (${c.files.length})`, icon: 'files', expanded: true,
-        children: c.files.map(f => ({ file: f, children: [...f.new.map(x => ({ problem: x })), ...f.fixed.map(x => ({ problem: x, fixed: true }))] })),
-      });
-    }
-    rows.push({
-      summary: true,
-      label: c.summary,
-      newErrors: c.newErrors,
-      tooltip: `What your changes did to the pipelines below.\n\nIn total, ${c.allFailing} of ${c.allPipelines} pipelines fail when queued, counting problems that were there before your changes. Click to see every pipeline.`,
-      description: `${c.allFailing} of ${c.allPipelines} fail in total`,
-    });
+    const rows = section.children;
+    const n = c.newErrors + c.newWarnings;
+    section.description = !c.files.length ? 'nothing changed yet'
+      : `${n || 'no'} new problem${n === 1 ? '' : 's'} · ${c.pipelines.length} pipeline${c.pipelines.length === 1 ? '' : 's'} affected`;
+    section.tooltip += `\n\n${c.summary}`;
     // Check in Azure DevOps: the last check, or an offer to run one
-    if (c.azure || c.azureEnabled) {
+    if (c.pipelines.length || c.azure) {
       const a = c.azure;
       rows.push({
         azureSummary: true,
         label: a ? a.summary : 'Check in Azure DevOps',
-        description: a ? (a.state === 'running' ? '' : a.stale ? 'out of date · click to check again' : ago(a.finishedAt)) : 'compile these pipelines in Azure DevOps',
+        description: !a ? 'click to see if Azure accepts your changes' : a.state === 'running' ? ''
+          : a.stale ? 'out of date · click to check again' : `${ago(a.finishedAt)} · click to check again`,
         warn: a && (a.state === 'failed' || a.stale || (a.totals && (a.totals.withNewProblems || a.totals.disagree))),
         running: a && a.state === 'running',
-        tooltip: (a && a.error ? `${a.error}\n\n` : '') + 'Azure DevOps compiles each pipeline below, at the base and with your changes, without running it. Click to check again.\n\nAzure checks what makes a run fail when it is queued (YAML, templates, parameters, dependsOn, tasks, environments). It doesn\'t check pools, variable groups, service connections or task inputs, and PR-only branches (Build.Reason) can\'t be previewed.',
+        tooltip: (a && a.error ? `${a.error}\n\n` : '') + 'Azure DevOps compiles each pipeline below, before and after your changes, without running it. You confirm what is sent first.\n\nAzure checks what makes a run fail when it is queued (YAML, templates, parameters, dependsOn, tasks, environments). It doesn\'t check pools, variable groups, service connections or task inputs, and PR-only branches (Build.Reason) can\'t be previewed.',
       });
     }
     for (const p of c.pipelines) {
@@ -374,7 +364,21 @@ class PipelinesTreeProvider extends Base {
       if (p.changed.length) children.push({ section: true, label: `Files you changed that it uses (${p.changed.length})`, icon: 'git-compare', children: p.changed.map(rel => ({ rel })) });
       rows.push({ change: p, children });
     }
-    return rows;
+    if (c.files.length) {
+      rows.push({
+        section: true, id: 'files', label: `Files changed (${c.files.length})`, icon: 'files',
+        children: c.files.map(f => ({ file: f, children: [...f.new.map(x => ({ problem: x })), ...f.fixed.map(x => ({ problem: x, fixed: true }))] })),
+      });
+    }
+    rows.push({
+      base: true,
+      label: base.ref === 'HEAD' ? 'Uncommitted changes only' : `Compared with ${c.label}`,
+      description: 'click to change',
+      tooltip: c.bases.map(b => `${b.repo}: ${b.detail}${b.error ? `\n⚠ ${b.error}` : ''}`).join('\n')
+        + (base.commits ? `\n${base.commits} commit${base.commits === 1 ? '' : 's'} + uncommitted changes` : '') + '\n\nClick to compare with another branch or commit.',
+      warn: c.bases.some(b => b.error),
+    });
+    return section;
   }
 
   getTreeItem(el) {
@@ -394,15 +398,6 @@ class PipelinesTreeProvider extends Base {
       item.contextValue = 'changesBase';
       return item;
     }
-    if (el.summary) {
-      const item = new vscode.TreeItem(el.label, None);
-      item.description = el.description;
-      item.tooltip = el.tooltip;
-      item.iconPath = el.newErrors ? new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'))
-        : new vscode.ThemeIcon('pass', new vscode.ThemeColor('testing.iconPassed'));
-      item.command = { command: 'azure-templates-navigator.showAllPipelines', title: 'Show all pipelines' };
-      return item;
-    }
     if (el.azureSummary) {
       const item = new vscode.TreeItem(el.label, None);
       item.description = el.description;
@@ -410,6 +405,7 @@ class PipelinesTreeProvider extends Base {
       item.iconPath = el.running ? new vscode.ThemeIcon('sync~spin')
         : new vscode.ThemeIcon('azure-devops', el.warn ? new vscode.ThemeColor('list.warningForeground') : undefined);
       item.command = { command: 'azure-templates-navigator.checkInAzure', title: 'Check in Azure DevOps' };
+      item.contextValue = 'azureCheck';
       return item;
     }
     if (el.azure) {
@@ -438,7 +434,12 @@ class PipelinesTreeProvider extends Base {
       return item;
     }
     if (el.section) {
-      const item = new vscode.TreeItem(el.label, el.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+      const item = new vscode.TreeItem(el.label, !el.children.length ? None
+        : el.expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+      if (el.id) item.id = `section:${el.id}`;
+      item.description = el.description;
+      item.tooltip = el.tooltip;
+      item.contextValue = el.context;
       item.iconPath = new vscode.ThemeIcon(el.icon);
       return item;
     }
