@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Monorepo for Azure Templates Navigator: one Go engine (`server/`, binary `atn`) and two thin IDE clients.
-See README.md for the architecture diagram and the user-facing behaviour.
+See docs/development.md for the architecture diagram, README.md and docs/reference.md for the user-facing behaviour.
 
 ## Golden rule
 
@@ -53,11 +53,13 @@ If you find yourself writing YAML parsing or template logic in JS or Kotlin, sto
   - IntelliJ: Gradle (`generateTips`) writes `tips/AzureTemplates_<id>.html` in the IDE's Tip of the Day format. `plugin.xml` lists each one as a `tipAndTrick`, in the same order (`TipsParityTest`). `ui/Tips.kt` pages through only ours, because the IDE's API for showing chosen tips is internal.
   - Both show one notice per version (stored per IDE): after an update What's New + tips, with no version recorded yet only the tips.
   - A tip's screenshot is `docs/images/<vscode|intellij>/<id>.png` (VS Code also takes `<id>.gif`). Without one, the tip shows its `example`. IntelliJ tip images must be at most 900 px (450 pt) wide, or Tip of the Day cuts them off.
+- **`README.md`** is the short landing page. Details go in `docs/reference.md` (checks, repositories, settings, CLI) and `docs/development.md` (architecture, building, releasing).
 - **`docs/README.md`**: the feature guide (every feature, both IDEs, shortcuts), opened by *Documentation* in both clients (`DOCS_URL`). Keep it in sync when adding a user-facing feature.
 - **Screenshots** in `docs/images` are generated from `samples/`, never edited by hand:
   - VS Code: `cd clients/vscode && node test/screenshots/run.js [names…]`. `test/screenshots/tour.js` sets each shot up with commands inside a real VS Code and captures only its window.
   - IntelliJ: `./gradlew runIdeForScreenshots --args=<repo>/samples` (a separate sandbox with JetBrains' robot server on port 8082), then `node scripts/screenshots/intellij.js [names…]`. It drives the IDE with JavaScript run inside it (open a file, run an action by id), so it needs no keyboard access.
-  - Both are macOS only (`screencapture` plus `scripts/screenshots/windowid.swift`) and need Screen Recording permission. Shots that edit a sample revert it; check `git status samples` afterwards.
+  - Main README GIFs (`docs/images/readme`): `scripts/build.sh dev`, then `node scripts/screenshots/readme.js [names…]`. It drives the extension in code-server with Playwright on a scratch copy of `samples/`, so it also runs on Linux and needs no permissions.
+  - The first two are macOS only (`screencapture` plus `scripts/screenshots/windowid.swift`) and need Screen Recording permission. Shots that edit a sample revert it; check `git status samples` afterwards.
 - **`clients/vscode`**: plain JS with `vscode-languageclient`.
   - `extension.js`: client and commands. `src/views.js`: tree providers (including Pipelines and Stats). `src/graphView.js`: the webview.
   - `activate()` returns `{ request, graph, stats, pipelines, repositories }` for the E2E test.

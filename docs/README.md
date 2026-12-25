@@ -181,7 +181,7 @@ compiles each pipeline for a manual run, so `${{ if eq(variables['Build.Reason']
 - run in Azure Pipelines with `SYSTEM_ACCESSTOKEN`: it should work, but hasn't been tried.
 
 Settings: `azure-templates-navigator.azure.enabled`, `azure.keepSnapshots` (keep the refs after the check, to look at them) and
-`azure.azPath` (VS Code), or *Check in Azure DevOps* in the settings (IntelliJ). In a terminal: [`atn validate`](../README.md#cli).
+`azure.azPath` (VS Code), or *Check in Azure DevOps* in the settings (IntelliJ). In a terminal: [`atn validate`](reference.md#cli).
 
 ## A template's parameters
 
@@ -313,7 +313,7 @@ If a repository shows as *failed* or *unconfigured*, or your templates live in a
 repository, commit `.azure-templates-navigator.json` at the repository root. `urls` pins an alias's clone URL;
 `localPaths` points an alias at a folder (relative to the file), which is then read as is, with no download. Everyone
 gets the same mapping, in both IDEs and the `atn` CLI, and IDE settings override it. The
-[main README](../README.md#templates-from-other-repositories) explains how clone URLs are worked out.
+[reference](reference.md#templates-from-other-repositories) explains how clone URLs are worked out.
 
 | VS Code | IntelliJ |
 |---|---|
@@ -365,10 +365,11 @@ The `atn` binary behind both IDEs also runs on its own. `atn check` prints every
 and `--format azure` turns the problems into annotations on an Azure Pipelines run. `atn check --since origin/main` reports
 and fails on only the problems that are new since `origin/main`, so a repository can gate pull requests before its existing
 problems are fixed. `atn validate` asks Azure DevOps to compile the pipelines your changes reach (see [Check in Azure
-DevOps](#check-in-azure-devops)). See the [CLI section of the main
-README](../README.md#cli).
+DevOps](#check-in-azure-devops)). See the [CLI section of the
+reference](reference.md#cli).
 
 ---
 
 The screenshots are generated from `samples/`: `node test/screenshots/run.js` in `clients/vscode` for VS Code, and
-`node scripts/screenshots/intellij.js` against the IDE that `./gradlew runIdeForScreenshots` starts in `clients/intellij`.
+`node scripts/screenshots/intellij.js` against the IDE that `./gradlew runIdeForScreenshots` starts in `clients/intellij`. The main README's GIFs come from
+`node scripts/screenshots/readme.js`.
